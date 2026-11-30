@@ -115,6 +115,8 @@ The documents define the product's required behavior. They do not prescribe the 
 
 The frontend implementation should satisfy the product requirements while allowing the coding agent to make appropriate design decisions.
 
+**Live app:** https://ootlebazaar.vercel.app
+
 ## Project status (30 Nov 2026)
 
 | Part | Status | Evidence |
