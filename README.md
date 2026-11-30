@@ -116,8 +116,50 @@ The documents define the product's required behavior. They do not prescribe the 
 
 The frontend implementation should satisfy the product requirements while allowing the coding agent to make appropriate design decisions.
 
-## Project status
+## Project status (30 Nov 2026)
 
-This repository is the implementation source of truth.
+| Part | Status | Evidence |
+|---|---|---|
+| `JobAgreement` Ootle template (Rust) | Implemented | 28 engine tests pass on the real Ootle engine (`tari_template_test_tooling 0.57.0`), including exact deadline boundaries; mutation-checked |
+| Web app, REST API, MCP endpoint | Implemented on the **simulation network** | 28 Vitest tests (hashing, validation, contract parity, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
+| Esmeralda testnet deployment | **Not done** | The Esmeralda faucet held 0 tTARI when checked on 30 Nov 2026; no live transaction exists |
+| Sapient wallet signing | **Not done** | Planned via `window.tari`; not implemented or tested |
+
+On the simulation network no funds move. Contract rules run in a TypeScript mirror of the template (`web/src/lib/sim`) with parity tests, and every transaction id starts with `sim:`.
+
+## Repository layout
+
+- `contracts/job_agreement/` Rust Ootle template and engine tests.
+- `web/` Next.js app: UI, REST API (`/api/...`), MCP endpoint (`/api/mcp`), OpenAPI (`/api/openapi.json`).
+- `docs/` product, contract and research documentation. `docs/CONTRACT_STATE_MACHINE_PROPOSAL.md` is the agreed state machine.
+
+## Run locally
+
+Requirements: Rust (with `wasm32-unknown-unknown`), Node 22, pnpm, PostgreSQL 16.
+
+```bash
+# contract
+cd contracts/job_agreement
+cargo test                                            # engine tests
+cargo build --target wasm32-unknown-unknown --release # ~192 KB WASM
+
+# app
+cd web
+pnpm install
+export DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar
+pnpm build && pnpm start                              # http://localhost:3000, schema and demo data are created on first request
+TEST_DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test npx vitest run
+./scripts/smoke.sh                                    # HTTP smoke test against a running app
+node scripts/e2e.mjs                                  # browser journey (Playwright)
+```
+
+Environment variables: `DATABASE_URL` (required), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 1200, unverified), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
+
+## Known limitations
+
+- Demo identities (no login). A real deployment needs authentication and wallet-bound identity.
+- Simulation network only; see the status table.
+- Epoch-to-time conversion for Esmeralda is an estimate; exact epoch deadlines are always shown.
+- Files are stored in PostgreSQL (max 5 MB, csv/txt/md/json).
 
 Do not claim a feature is complete, tested, deployed, or connected to the Tari network until evidence exists in the repository or from a verified network transaction.

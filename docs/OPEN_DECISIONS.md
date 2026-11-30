@@ -151,3 +151,16 @@ For every resolved decision, record:
 - Consequences.
 - Date.
 - Relevant code or documentation references.
+
+## Resolutions (30 Nov 2026, decided by the project owner)
+
+1. Initial service category: CSV data cleaning and normalization (`web/src/lib/demoServices.ts`). The core stays category-independent.
+2. Asset and network: simulation network for the demo; Esmeralda configured but not deployed (faucet empty). Epoch length is an explicit, unverified estimate per network (`web/src/lib/network.ts`).
+3. Provider acceptance: none. Funding makes the job available to the provider.
+4. Timeouts: delivery 7 days from funding (buyer refund after); buyer review 48 hours after each delivery (provider timeout claim after); revision redelivery 3 days from the revision request epoch (buyer refund after). Strict boundaries: act while `epoch <= deadline`, counter-claim from `deadline + 1`. See `CONTRACT_STATE_MACHINE_PROPOSAL.md`.
+5. Revisions: one per agreement, enforced by the contract and by the application; reason and full history kept in the application.
+6. Service registry: none on-chain. Specs stay off-chain; agreements commit to their hash.
+7. Completion records: application database, reproducible from stored spec, agreement, evidence and settlement data.
+8. Agent integration: REST plus a thin MCP endpoint over HTTP, with scoped owner-issued keys and a spending limit.
+9. File storage: PostgreSQL bytea, 5 MB, csv/txt/md/json, SHA-256 on upload, access limited to job parties.
+10. Authentication: demo identities for the MVP (known limitation).

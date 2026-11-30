@@ -509,6 +509,7 @@ export async function getJob(jobId: string, viewerId: string | null) {
     provider: { id: j.provider_id, display_name: j.provider_name },
     service: { service_id: j.service_id, version: j.service_version, specification_hash: j.specification_hash, name: (j.specification_json as ServiceSpec).name },
     acceptance_criteria: (j.specification_json as ServiceSpec).acceptance_criteria,
+    outputs: (j.specification_json as ServiceSpec).outputs.map((o) => ({ name: o.name, description: o.description, format: o.format })),
     amount: String(j.amount),
     asset_id: j.asset_id,
     agreement_hash: j.agreement_hash,
