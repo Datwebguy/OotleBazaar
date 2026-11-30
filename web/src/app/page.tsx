@@ -35,7 +35,7 @@ export default function Home() {
   return (
     <div className="space-y-32">
       {/* HERO */}
-      <section className="relative -mx-5 -mt-12 grid min-h-[640px] items-center overflow-hidden border-b border-white/10 lg:grid-cols-2">
+      <section className="relative -mx-5 -mt-12 grid min-h-[640px] items-center overflow-hidden border-b border-foreground/10 lg:grid-cols-2">
         <div className="absolute inset-0 lg:relative lg:h-full lg:min-h-[640px]">
           <DitherField className="opacity-90" />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-background lg:to-background/90" />
@@ -64,7 +64,7 @@ export default function Home() {
         <Stagger className="mt-12 grid gap-5 md:grid-cols-2" gap={0.1}>
           {FEATURES.map((f) => (
             <StaggerItem key={f.t}>
-              <div className="group relative h-full min-h-[340px] overflow-hidden rounded-lg border border-white/10 bg-card p-7 transition hover:border-white/25">
+              <div className="group relative h-full min-h-[340px] overflow-hidden rounded-lg border border-foreground/10 bg-card p-7 transition hover:border-foreground/25">
                 <div aria-hidden className={`absolute -right-20 -top-24 h-80 w-80 rounded-full bg-gradient-radial bg-gradient-to-br ${f.hue} to-transparent opacity-50 blur-3xl transition duration-700 group-hover:scale-125 group-hover:opacity-80`} />
                 <div aria-hidden className="absolute inset-0 opacity-[0.15]" style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.6) 1px, transparent 1.3px)", backgroundSize: "9px 9px", maskImage: "radial-gradient(circle at 85% 15%, black, transparent 60%)" }} />
                 <div className="relative flex h-full flex-col">
@@ -82,10 +82,10 @@ export default function Home() {
       <section>
         <Reveal><h2 className="text-4xl leading-[1.05] sm:text-5xl">Three roles,<br />one clear workflow.</h2></Reveal>
         <Reveal delay={0.1}>
-          <div className="mt-12 rounded-lg border border-white/10 bg-gradient-to-b from-[#0c1322] to-[#080b12] p-5 sm:p-10">
+          <div className="mt-12 rounded-lg border border-foreground/10 bg-gradient-to-b from-card to-background p-5 sm:p-10">
             <div className="grid gap-5 md:grid-cols-3">
               {ROLES.map((r) => (
-                <div key={r.t} className="flex flex-col rounded-lg border border-white/10 bg-white/[0.02] p-6">
+                <div key={r.t} className="flex flex-col rounded-lg border border-foreground/10 bg-foreground/[0.02] p-6">
                   <h3 className="text-3xl">{r.t}</h3>
                   <p className="mt-1 text-[11.5px] uppercase tracking-[0.12em] text-muted-foreground">{r.sub}</p>
                   <ul className="mt-10 space-y-3 text-[13.5px]">
@@ -147,12 +147,12 @@ function Flow() {
     <div className="mt-14">
       <p className="text-center text-xl uppercase tracking-[0.12em] sm:text-2xl">How work gets done</p>
       <div className="relative mt-10 hidden sm:block">
-        <div className="absolute left-0 right-0 top-[5px] h-px bg-white/15" />
+        <div className="absolute left-0 right-0 top-[5px] h-px bg-foreground/15" />
         <motion.div className="absolute left-0 top-[5px] h-px bg-gradient-to-r from-cyan-300 to-teal-300" animate={{ width: `${(i / (FLOW.length - 1)) * 90 + 5}%` }} transition={{ duration: 0.6 }} />
         <div className="relative grid grid-cols-5">
           {FLOW.map((s, j) => (
             <button key={s.k} onClick={() => { setI(j); setAuto(false); }} className="flex flex-col items-center gap-5">
-              <span className={`h-[11px] w-[11px] rounded-full transition ${j <= i ? "bg-primary shadow-[0_0_14px_rgba(34,211,238,0.9)]" : "bg-white/40"}`} />
+              <span className={`h-[11px] w-[11px] rounded-full transition ${j <= i ? "bg-primary shadow-[0_0_14px_rgba(34,211,238,0.9)]" : "bg-foreground/40"}`} />
               <span className={`text-[13px] uppercase tracking-[0.1em] transition ${j === i ? "text-foreground font-semibold" : "text-muted-foreground"}`}>{s.k}</span>
             </button>
           ))}
@@ -163,8 +163,8 @@ function Flow() {
       </div>
       <AnimatePresence mode="wait">
         <motion.div key={f.k} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}
-          className="mt-8 grid gap-6 rounded-lg border border-white/10 bg-black/30 p-6 md:grid-cols-[1.2fr_2fr] md:items-center">
-          <div className="md:border-r md:border-white/10 md:pr-6">
+          className="mt-8 grid gap-6 rounded-lg border border-foreground/10 bg-foreground/[0.03] p-6 md:grid-cols-[1.2fr_2fr] md:items-center">
+          <div className="md:border-r md:border-foreground/10 md:pr-6">
             <div className="flex items-center gap-3"><span className="rounded border border-primary/50 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-primary">{f.role}</span><span className="font-semibold uppercase tracking-[0.08em]">{f.k}</span></div>
             <p className="mt-3 text-[13.5px]"><span className="text-primary">&gt;</span> {f.line}</p>
           </div>

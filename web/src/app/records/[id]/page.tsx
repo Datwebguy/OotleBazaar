@@ -40,9 +40,9 @@ function RecordPage() {
         <span className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${o.tone}`}>{o.title}</span>
         <p className="mt-3 text-[15px]">{o.body}</p>
         <div className="mt-4 grid sm:grid-cols-3 gap-3 text-sm">
-          <div className="rounded-lg bg-white/[0.03] p-3"><div className="text-xs text-muted-foreground">Provider</div><Link href={`/providers/${r.provider_id}`} className="font-medium flex items-center gap-1.5 mt-1 hover:underline"><Avatar name={r.provider_name} size={20} />{r.provider_name}</Link></div>
-          <div className="rounded-lg bg-white/[0.03] p-3"><div className="text-xs text-muted-foreground">Service</div><Link href={`/services/${r.service_id}?version=${r.service_version}`} className="font-medium mt-1 block hover:underline">Listing version {r.service_version}</Link></div>
-          <div className="rounded-lg bg-white/[0.03] p-3"><div className="text-xs text-muted-foreground">Completed</div><div className="font-medium mt-1">{new Date(r.completed_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</div></div>
+          <div className="rounded-lg bg-foreground/[0.03] p-3"><div className="text-xs text-muted-foreground">Provider</div><Link href={`/providers/${r.provider_id}`} className="font-medium flex items-center gap-1.5 mt-1 hover:underline"><Avatar name={r.provider_name} size={20} />{r.provider_name}</Link></div>
+          <div className="rounded-lg bg-foreground/[0.03] p-3"><div className="text-xs text-muted-foreground">Service</div><Link href={`/services/${r.service_id}?version=${r.service_version}`} className="font-medium mt-1 block hover:underline">Listing version {r.service_version}</Link></div>
+          <div className="rounded-lg bg-foreground/[0.03] p-3"><div className="text-xs text-muted-foreground">Completed</div><div className="font-medium mt-1">{new Date(r.completed_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</div></div>
         </div>
       </div>
       <Section title="Independent check" aside={<span className="text-sm text-muted-foreground">{passed} of {v.checks.length} confirmed</span>}>

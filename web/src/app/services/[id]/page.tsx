@@ -96,7 +96,7 @@ function ServicePage() {
             ))}
           </ul>
           <p className="label mt-4">Machine-readable listing (what agents read)</p>
-          <pre className="mono text-xs overflow-auto max-h-72 p-3 rounded-lg bg-white/[0.03]">{JSON.stringify(s, null, 2)}</pre>
+          <pre className="mono text-xs overflow-auto max-h-72 p-3 rounded-lg bg-foreground/[0.03]">{JSON.stringify(s, null, 2)}</pre>
         </Details>
       </div>
 
@@ -120,7 +120,7 @@ function ServicePage() {
 }
 
 function Fact({ k, v }: { k: string; v: string }) {
-  return <div className="rounded-lg bg-white/[0.03] p-3"><div className="text-xs text-muted-foreground">{k}</div><div className="font-semibold mt-0.5">{v}</div></div>;
+  return <div className="rounded-lg bg-foreground/[0.03] p-3"><div className="text-xs text-muted-foreground">{k}</div><div className="font-semibold mt-0.5">{v}</div></div>;
 }
 
 type Prepared = { agreement: any; agreement_hash: string; network: string };
@@ -160,7 +160,7 @@ function Checkout({ svc }: { svc: Svc }) {
           <Row k="Your review window" v={`${dur(a.windows.review_window_epochs)} after each delivery`} />
           <Row k="Revisions" v={`${a.max_revisions} included (provider has ${dur(a.windows.revision_window_epochs)} to redeliver)`} />
         </dl>
-        <div className="rounded-lg bg-white/[0.03] p-3 space-y-2 text-xs">
+        <div className="rounded-lg bg-foreground/[0.03] p-3 space-y-2 text-xs">
           <p><strong>If the provider misses a deadline,</strong> you can claim a full refund.</p>
           <p><strong>If you don&apos;t review in time,</strong> the provider can claim payment. This is recorded as a timed-out review, not as your approval.</p>
           <p className="text-muted-foreground">Deadlines are enforced by the contract in network epochs; times shown are close estimates.</p>

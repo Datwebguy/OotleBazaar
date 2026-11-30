@@ -34,6 +34,35 @@
   --chart-5: #f472b6;
 }
 
+
+/* Light theme */
+html.light {
+  color-scheme: light;
+  --background: #f5f7fa;
+  --foreground: #0b1220;
+  --card: #ffffff;
+  --card-foreground: #0b1220;
+  --popover: #ffffff;
+  --popover-foreground: #0b1220;
+  --primary: #0891b2;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f7;
+  --secondary-foreground: #0b1220;
+  --muted: #eef2f7;
+  --muted-foreground: #556074;
+  --accent: #e8f6fa;
+  --accent-foreground: #0b1220;
+  --border: rgba(15, 23, 42, 0.1);
+  --input: rgba(15, 23, 42, 0.16);
+  --ring: #0891b2;
+}
+html.light body {
+  background-image:
+    radial-gradient(1100px 700px at 85% -5%, rgba(8, 145, 178, 0.10), transparent 60%),
+    radial-gradient(900px 600px at -10% 30%, rgba(37, 99, 235, 0.08), transparent 60%);
+}
+html.light body::after { opacity: 0.04; mix-blend-mode: multiply; }
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -71,6 +100,7 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { color-scheme: dark; overflow-x: clip; }
+  html.light .text-gradient { background: linear-gradient(100deg, #0b1220 10%, #0891b2 50%, #0d9488 85%); -webkit-background-clip: text; background-clip: text; }
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-geist-mono), ui-monospace, monospace;
@@ -104,7 +134,7 @@
     background: linear-gradient(100deg, #e7eefb 10%, #67e8f9 45%, #2dd4bf 75%, #38bdf8 100%);
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .glass { background: rgba(11, 18, 34, 0.62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .glass { background: color-mix(in srgb, var(--card) 62%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
   .grid-bg {
     background-image: linear-gradient(rgba(148, 170, 210, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 170, 210, 0.06) 1px, transparent 1px);
     background-size: 48px 48px;
@@ -124,9 +154,9 @@
   }
 
   /* Shared primitives used across pages */
-  .card { @apply rounded-lg border border-white/10 bg-card/80 backdrop-blur-sm; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.06] px-4 py-2 text-[12.5px] font-medium uppercase tracking-[0.08em] text-foreground transition hover:bg-white/[0.12] hover:border-white/30 disabled:pointer-events-none disabled:opacity-50; }
-  .btn-primary { @apply border-white bg-white text-black hover:bg-white/90 hover:border-white/90; }
+  .card { @apply rounded-lg border border-foreground/10 bg-card/80 backdrop-blur-sm; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md border border-foreground/15 bg-foreground/[0.06] px-4 py-2 text-[12.5px] font-medium uppercase tracking-[0.08em] text-foreground transition hover:bg-foreground/[0.12] hover:border-foreground/30 disabled:pointer-events-none disabled:opacity-50; }
+  .btn-primary { @apply border-foreground bg-foreground text-background hover:bg-foreground/90 hover:border-foreground/90; }
   .btn-accent { @apply border-transparent bg-gradient-to-r from-cyan-400 to-teal-400 text-[#031520] font-semibold hover:brightness-110; }
   .eyebrow { @apply text-[12px] uppercase tracking-[0.14em] text-primary; }
   .art { position: relative; overflow: hidden; isolation: isolate; }

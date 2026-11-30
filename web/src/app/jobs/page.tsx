@@ -27,7 +27,7 @@ export default function Orders() {
       {rows && shown.length === 0 && <div className="card p-8 text-center text-muted-foreground">{tab === "buyer" ? <>No orders yet. <Link className="underline" href="/explore">Explore services</Link></> : "No orders for your services yet."}</div>}
       <div className="card divide-y divide-border">
         {shown.map((j) => (
-          <Link key={j.job_id} href={`/jobs/${j.job_id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-white/[0.03]">
+          <Link key={j.job_id} href={`/jobs/${j.job_id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-foreground/[0.03]">
             <div className="flex-1 min-w-0">
               <div className="font-medium truncate">{j.service_name}</div>
               <div className="text-xs text-muted-foreground">Updated {new Date(j.updated_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>

@@ -46,7 +46,7 @@ function Explore() {
       <Featured items={all.slice(0, 4)} />
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Dropdown label={category ? CATEGORY_LABEL[category] : "All"} options={[["", "All"], ...Object.entries(CATEGORY_LABEL)]} onPick={(v) => go({ category: v })} />
-        <form className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-white/10 bg-white/[0.04] px-3" onSubmit={(e) => { e.preventDefault(); go({ q }); }}>
+        <form className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-foreground/10 bg-foreground/[0.04] px-3" onSubmit={(e) => { e.preventDefault(); go({ q }); }}>
           <Search className="h-4 w-4 text-muted-foreground" />
           <input className="w-full bg-transparent py-2.5 text-[13px] outline-none placeholder:text-muted-foreground" placeholder="Search services" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         </form>
@@ -69,9 +69,9 @@ function Dropdown({ label, options, onPick }: { label: string; options: [string,
       <AnimatePresence>
         {open && (
           <motion.ul initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
-            className="absolute z-30 mt-2 min-w-[220px] overflow-hidden rounded-md border border-white/10 bg-[#0d1119] p-1 shadow-2xl">
+            className="absolute z-30 mt-2 min-w-[220px] overflow-hidden rounded-md border border-foreground/10 bg-card p-1 shadow-2xl">
             {options.map(([v, l]) => (
-              <li key={v}><button className="w-full rounded px-3 py-2 text-left text-[13px] hover:bg-white/[0.06]" onMouseDown={() => { onPick(v); setOpen(false); }}>{l}</button></li>
+              <li key={v}><button className="w-full rounded px-3 py-2 text-left text-[13px] hover:bg-foreground/[0.06]" onMouseDown={() => { onPick(v); setOpen(false); }}>{l}</button></li>
             ))}
           </motion.ul>
         )}
@@ -83,10 +83,10 @@ function Dropdown({ label, options, onPick }: { label: string; options: [string,
 function Featured({ items }: { items: ServiceRow[] }) {
   const [i, setI] = useState(0);
   useEffect(() => { if (items.length < 2) return; const t = setInterval(() => setI((x) => (x + 1) % items.length), 5000); return () => clearInterval(t); }, [items.length]);
-  if (!items.length) return <div className="h-[340px] animate-pulse rounded-lg border border-white/10 bg-card" />;
+  if (!items.length) return <div className="h-[340px] animate-pulse rounded-lg border border-foreground/10 bg-card" />;
   const s = items[i % items.length];
   return (
-    <section className="relative -mx-5 -mt-12 overflow-hidden border-b border-white/10">
+    <section className="relative -mx-5 -mt-12 overflow-hidden border-b border-foreground/10">
       <AnimatePresence mode="wait">
         <motion.div key={s.service_id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.5 }} className="absolute inset-0">
           <ServiceArt id={s.service_id} category={s.category} className="h-full w-full" iconSize={0} />
@@ -102,8 +102,8 @@ function Featured({ items }: { items: ServiceRow[] }) {
             <p className="mt-4 text-[14.5px] text-foreground/80">{s.short_description}</p>
             <div className="mt-4 flex flex-wrap items-center gap-3 text-[14px]">
               <span className="flex items-center gap-1.5"><TokenBadge />{money(s.price_amount, "TARI")}</span>
-              <span className="text-white/25">|</span><span>{s.checks} acceptance checks</span>
-              <span className="text-white/25">|</span><span>{s.provider_name}</span>
+              <span className="text-foreground/25">|</span><span>{s.checks} acceptance checks</span>
+              <span className="text-foreground/25">|</span><span>{s.provider_name}</span>
             </div>
             <Link href={`/services/${s.service_id}`} className="btn btn-primary mt-8 !px-5 !py-2.5">Hire now</Link>
           </motion.div>
@@ -111,10 +111,10 @@ function Featured({ items }: { items: ServiceRow[] }) {
       </div>
       {items.length > 1 && (
         <>
-          <button aria-label="Previous" onClick={() => setI((x) => (x - 1 + items.length) % items.length)} className="absolute left-4 top-1/2 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 backdrop-blur hover:bg-white/20 sm:grid"><ChevronLeft className="h-5 w-5" /></button>
-          <button aria-label="Next" onClick={() => setI((x) => (x + 1) % items.length)} className="absolute right-4 top-1/2 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 backdrop-blur hover:bg-white/20 sm:grid"><ChevronRight className="h-5 w-5" /></button>
+          <button aria-label="Previous" onClick={() => setI((x) => (x - 1 + items.length) % items.length)} className="absolute left-4 top-1/2 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-foreground/10 backdrop-blur hover:bg-foreground/20 sm:grid"><ChevronLeft className="h-5 w-5" /></button>
+          <button aria-label="Next" onClick={() => setI((x) => (x + 1) % items.length)} className="absolute right-4 top-1/2 hidden h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-foreground/10 backdrop-blur hover:bg-foreground/20 sm:grid"><ChevronRight className="h-5 w-5" /></button>
           <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 gap-1.5">
-            {items.map((_, j) => <button key={j} aria-label={`Slide ${j + 1}`} onClick={() => setI(j)} className={`h-1.5 transition-all ${j === i % items.length ? "w-8 bg-white" : "w-3 bg-white/40"}`} />)}
+            {items.map((_, j) => <button key={j} aria-label={`Slide ${j + 1}`} onClick={() => setI(j)} className={`h-1.5 transition-all ${j === i % items.length ? "w-8 bg-foreground" : "w-3 bg-foreground/40"}`} />)}
           </div>
         </>
       )}

@@ -83,7 +83,7 @@ function JobPage() {
                 <p className="text-sm mt-2 whitespace-pre-wrap">{d.description}</p>
                 <ul className="mt-3 space-y-2">
                   {d.evidence.map((e: any) => (
-                    <li key={e.file_id} className="flex flex-wrap items-center gap-2 text-sm rounded-md bg-white/[0.03] px-3 py-2">
+                    <li key={e.file_id} className="flex flex-wrap items-center gap-2 text-sm rounded-md bg-foreground/[0.03] px-3 py-2">
                       <span>📄</span>
                       <a className="font-medium underline" href={e.url}>{e.metadata?.file_name ?? "Download"}</a>
                       <span className="text-xs text-muted-foreground">{fieldLabel(e.output_name)}</span>
@@ -115,7 +115,7 @@ function JobPage() {
             {job.events.map((e: any, i: number) => (
               <li key={i} className="ml-4">
                 <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-primary" />
-                <div className="text-sm font-medium">{EVENT_LABEL[e.event_type] ?? e.event_type}{e.actor_kind === "agent" && <span className="ml-2 text-xs rounded bg-white/[0.03] px-1.5 py-0.5 font-normal">by AI agent</span>}</div>
+                <div className="text-sm font-medium">{EVENT_LABEL[e.event_type] ?? e.event_type}{e.actor_kind === "agent" && <span className="ml-2 text-xs rounded bg-foreground/[0.03] px-1.5 py-0.5 font-normal">by AI agent</span>}</div>
                 <div className="text-xs text-muted-foreground">{new Date(e.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
               </li>
             ))}

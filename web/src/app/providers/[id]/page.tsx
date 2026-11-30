@@ -39,7 +39,7 @@ function ProviderPage() {
       <Section title="Order history" aside={<span className="text-xs text-muted-foreground">counted from completion records</span>}>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {stats.map(([k, n]) => (
-            <div key={k} className="rounded-lg bg-white/[0.03] p-4"><div className="text-2xl font-bold">{n}</div><div className="text-xs text-muted-foreground">{k}</div></div>
+            <div key={k} className="rounded-lg bg-foreground/[0.03] p-4"><div className="text-2xl font-bold">{n}</div><div className="text-xs text-muted-foreground">{k}</div></div>
           ))}
         </div>
         <p className="text-xs text-muted-foreground mt-3">Each number counts recorded outcomes. Orders paid because a review window ended are counted separately from approvals. This is a record, not a rating.</p>

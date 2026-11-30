@@ -16,7 +16,7 @@ export const CSV_CLEANING_SPEC: ServiceSpec = {
     { name: "source_csv", description: "The CSV file to clean (max 5 MB).", type: "file_reference", required: true, validation: { media_types: ["text/csv"] } },
     {
       name: "target_schema",
-      description: "Required output columns and types, one per line as column:type (types: string, integer, decimal, date, boolean, email).",
+      description: "The columns you want back and their types, one per line, like customer_id:integer (types: text, integer, decimal, date, yes/no, email).",
       type: "string",
       required: true,
       validation: { max_length: 4000 },
@@ -38,16 +38,16 @@ export const CSV_CLEANING_SPEC: ServiceSpec = {
   delivery: {
     delivery_time_value: 2,
     delivery_time_unit: "days",
-    delivery_method: "Files uploaded to Ootle Bazaar delivery storage; SHA-256 of each file recorded.",
-    evidence_types: ["file_sha256", "change_report"],
+    delivery_method: "Files delivered through Ootle Bazaar, each with a recorded fingerprint so you can confirm it is unchanged.",
+    evidence_types: ["file fingerprint", "change report"],
   },
   acceptance_criteria: [
-    { criterion_id: "schema_followed", description: "Output follows the requested schema (column names and order).", required: true, validation_method: "Header row compared with target_schema" },
-    { criterion_id: "required_columns_exist", description: "Every column in target_schema exists in the output.", required: true, validation_method: "Header check" },
-    { criterion_id: "types_match", description: "Values in each column match the declared data type.", required: true, validation_method: "Per-column type check on every row" },
-    { criterion_id: "no_unapproved_row_removal", description: "No rows removed except under the approved row_removal_policy.", required: true, validation_method: "Row count reconciliation against the change report" },
-    { criterion_id: "output_accessible", description: "The output file is accessible to the buyer.", required: true, validation_method: "File fetch succeeds" },
-    { criterion_id: "evidence_hash_matches", description: "The SHA-256 of the delivered file matches the recorded evidence hash.", required: true, validation_method: "Recompute SHA-256 of the downloaded file" },
+    { criterion_id: "schema_followed", description: "The output has exactly the columns you asked for, in your order.", required: true, validation_method: "Compare the first row with your column list" },
+    { criterion_id: "required_columns_exist", description: "Every column you listed is present.", required: true, validation_method: "Check the first row" },
+    { criterion_id: "types_match", description: "Every value matches its column type (numbers, dates, emails...).", required: true, validation_method: "Spot-check each column" },
+    { criterion_id: "no_unapproved_row_removal", description: "No rows are removed except under the removal rule you chose.", required: true, validation_method: "Compare row counts with the change report" },
+    { criterion_id: "output_accessible", description: "You can download the cleaned file.", required: true, validation_method: "Open the download link" },
+    { criterion_id: "evidence_hash_matches", description: "The file you download is exactly the file that was delivered.", required: true, validation_method: "Ootle Bazaar checks the file fingerprint for you" },
   ],
   revision_policy: { revisions_allowed: true, maximum_revisions: 1, revision_conditions: "One revision if a required acceptance criterion is not met. Request within the review period." },
 };
@@ -57,7 +57,7 @@ type Sample = { provider: { id: string; display_name: string; description: strin
 const base = (s: Partial<ServiceSpec> & Pick<ServiceSpec, "name" | "short_description" | "full_description" | "category" | "tags" | "inputs" | "outputs" | "acceptance_criteria">): ServiceSpec => ({
   schema: "ootle-bazaar/service-spec/v1",
   pricing: { pricing_type: "fixed", price_amount: "3000000", asset_id: "TARI", payment_terms: "Fixed price per request, held by the agreement until settlement." },
-  delivery: { delivery_time_value: 2, delivery_time_unit: "days", delivery_method: "Files delivered through Ootle Bazaar with a SHA-256 fingerprint for each file.", evidence_types: ["file_sha256"] },
+  delivery: { delivery_time_value: 2, delivery_time_unit: "days", delivery_method: "Files delivered through Ootle Bazaar, each with a recorded fingerprint.", evidence_types: ["file fingerprint"] },
   revision_policy: { revisions_allowed: true, maximum_revisions: 1, revision_conditions: "One revision if a required acceptance criterion is not met." },
   ...s,
 });
@@ -99,7 +99,7 @@ export const SAMPLE_SERVICES: Sample[] = [
       category: "software-testing",
       tags: ["api", "openapi", "testing"],
       pricing: { pricing_type: "fixed", price_amount: "25000000", asset_id: "TARI", payment_terms: "Fixed price for up to 40 operations." },
-      delivery: { delivery_time_value: 4, delivery_time_unit: "days", delivery_method: "Files delivered through Ootle Bazaar with a SHA-256 fingerprint for each file.", evidence_types: ["file_sha256", "test_run_report"] },
+      delivery: { delivery_time_value: 4, delivery_time_unit: "days", delivery_method: "Files delivered through Ootle Bazaar, each with a recorded fingerprint.", evidence_types: ["file fingerprint", "test run report"] },
       inputs: [
         { name: "openapi_document", description: "OpenAPI 3 document (json, max 5 MB).", type: "file_reference", required: true, validation: { media_types: ["application/json", "text/plain"] } },
         { name: "test_base_url", description: "Base URL of a non-production environment.", type: "url", required: true },
@@ -149,7 +149,7 @@ export const SAMPLE_SERVICES: Sample[] = [
       category: "web-audits",
       tags: ["accessibility", "wcag", "audit"],
       pricing: { pricing_type: "fixed", price_amount: "15000000", asset_id: "TARI", payment_terms: "Fixed price for up to five pages." },
-      delivery: { delivery_time_value: 3, delivery_time_unit: "days", delivery_method: "Report delivered through Ootle Bazaar with a SHA-256 fingerprint.", evidence_types: ["file_sha256"] },
+      delivery: { delivery_time_value: 3, delivery_time_unit: "days", delivery_method: "Report delivered through Ootle Bazaar with a recorded fingerprint.", evidence_types: ["file fingerprint"] },
       inputs: [
         { name: "page_urls", description: "Up to five public URLs, one per line.", type: "string", required: true, validation: { max_length: 2000 } },
         { name: "priority_flows", description: "Flows that matter most (checkout, sign-up...).", type: "string", required: false, validation: { max_length: 1000 } },

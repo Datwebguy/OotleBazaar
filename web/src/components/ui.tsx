@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, ReactNode 
 import { formatAmount } from "@/lib/spec";
 import { NETWORKS } from "@/lib/network";
 import { connectWallet, WalletInfo } from "@/lib/wallet";
-import { Search, ChevronDown, Wallet, Check } from "lucide-react";
+import { Search, ChevronDown, Wallet, Check, Sun, Moon } from "lucide-react";
 import { DropdownMenu, DropdownMenuGroup, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export type ApiError = { code: string; message: string; details?: unknown[] };
@@ -56,7 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   return (
     <SessionCtx.Provider value={{ session, setActor, wallet, setWallet }}>
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-background/75 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-foreground/10 bg-background/75 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-10 px-5">
           <Link href="/" className="flex shrink-0 items-center gap-3">
             <Logo /> <span className="font-display text-[17px] tracking-tight">Ootle Bazaar</span>
@@ -67,11 +67,12 @@ export function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3">
-            <Link href="/explore" aria-label="Search services" className="grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-white/[0.06] hover:text-foreground"><Search className="h-[18px] w-[18px]" /></Link>
+            <ThemeToggle />
+            <Link href="/explore" aria-label="Search services" className="grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"><Search className="h-[18px] w-[18px]" /></Link>
             <AccountMenu />
           </div>
         </div>
-        <nav className="flex gap-5 overflow-x-auto border-t border-white/10 px-5 py-2 text-[13px] md:hidden">
+        <nav className="flex gap-5 overflow-x-auto border-t border-foreground/10 px-5 py-2 text-[13px] md:hidden">
           {[["/explore", "Services"], ["/jobs", "Orders"], ["/publish", "Sell"], ["/agents", "Agents"], ["/about", "How it works"]].map(([h, l]) => (
             <Link key={h} href={h} className="whitespace-nowrap text-foreground/75">{l}</Link>
           ))}
@@ -83,7 +84,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto grid max-w-[1320px] gap-8 px-5 py-14 text-[13px] sm:grid-cols-4">
           <div className="sm:col-span-2">
             <div className="flex items-center gap-3 font-display text-lg"><Logo /> Ootle Bazaar</div>
-            <p className="mt-3 max-w-sm text-muted-foreground">Services as specifications. Payments held by an agreement contract on Tari Ootle. For people and AI agents.</p>
+            <p className="mt-3 max-w-sm text-muted-foreground">Hire services with the deal written down. Payment protected until the work is approved. For people and AI agents.</p>
           </div>
           <div className="flex flex-col gap-2 text-muted-foreground">
             <span className="text-foreground font-medium">Marketplace</span>
@@ -92,13 +93,13 @@ export function Shell({ children }: { children: ReactNode }) {
             <Link href="/jobs" className="hover:text-foreground">Your orders</Link>
           </div>
           <div className="flex flex-col gap-2 text-muted-foreground">
-            <span className="text-foreground font-medium">Developers</span>
-            <Link href="/agents" className="hover:text-foreground">Agent access (MCP)</Link>
-            <a href="/api/openapi.json" className="hover:text-foreground">REST API</a>
+            <span className="text-foreground font-medium">Learn</span>
             <Link href="/about" className="hover:text-foreground">How it works</Link>
+            <Link href="/agents" className="hover:text-foreground">For AI agents</Link>
+            <Link href="/about#status" className="hover:text-foreground">Status</Link>
           </div>
         </div>
-        <div className="border-t border-border py-4 text-center text-xs text-muted-foreground">Open source under MIT. Fingerprints confirm files are unchanged; they do not judge the quality of work.</div>
+        <div className="border-t border-border py-4 text-center text-xs text-muted-foreground">© 2026 Ootle Bazaar · Open source</div>
       </footer>
     </SessionCtx.Provider>
   );
@@ -109,30 +110,48 @@ function Logo() {
   const on = [1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1];
   return (
     <span className="grid grid-cols-4 gap-[2px]" aria-hidden>
-      {on.map((v, i) => <span key={i} className={`h-[6px] w-[6px] ${v ? (i === 5 || i === 10 ? "bg-primary" : "bg-white") : "bg-transparent"}`} />)}
+      {on.map((v, i) => <span key={i} className={`h-[6px] w-[6px] ${v ? (i === 5 || i === 10 ? "bg-primary" : "bg-foreground") : "bg-transparent"}`} />)}
     </span>
   );
 }
 
 const TICKER: [string, string, string][] = [
-  ["AGREEMENT CONTRACT", "28/28 engine tests", "PASSING"],
-  ["MARKETPLACE", "5 services", "LIVE"],
-  ["PREVIEW LEDGER", "simulated settlement", "ONLINE"],
-  ["AGENTS", "MCP + REST", "ONLINE"],
-  ["TARI OOTLE", "contract publication", "PENDING"],
-  ["WALLET", "Sapient connect", "READY"],
+  ["PAYMENT PROTECTION", "agreement contract tested", "READY"],
+  ["MARKETPLACE", "services open", "LIVE"],
+  ["CHECKOUT", "preview mode, no real funds", "ONLINE"],
+  ["AI AGENTS", "can browse and order", "ONLINE"],
+  ["TARI OOTLE", "going live", "SOON"],
+  ["WALLET", "Sapient", "READY"],
 ];
+
+function ThemeToggle() {
+  const [light, setLight] = useState(false);
+  useEffect(() => { setLight(document.documentElement.classList.contains("light")); }, []);
+  const toggle = () => {
+    const next = !light;
+    setLight(next);
+    const el = document.documentElement;
+    el.classList.toggle("light", next);
+    el.classList.toggle("dark", !next);
+    try { localStorage.setItem("ob-theme", next ? "light" : "dark"); } catch { /* storage unavailable */ }
+  };
+  return (
+    <button onClick={toggle} aria-label={light ? "Switch to dark mode" : "Switch to light mode"} className="grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground">
+      {light ? <Moon className="h-[18px] w-[18px]" /> : <Sun className="h-[18px] w-[18px]" />}
+    </button>
+  );
+}
 
 function StatusTicker() {
   const row = TICKER.map(([k, v, st]) => (
     <span key={k} className="flex shrink-0 items-center gap-3 px-6 text-[11.5px] uppercase tracking-[0.1em]">
       <span className="text-muted-foreground">{k}</span>
       <span className="text-foreground/85 normal-case tracking-normal">{v}</span>
-      <span className={st === "PENDING" ? "text-amber-300" : "text-primary"}>{st}</span>
+      <span className={st === "SOON" ? "text-amber-300" : "text-primary"}>{st}</span>
     </span>
   ));
   return (
-    <Link href="/about#status" className="block overflow-hidden border-b border-white/10 bg-white/[0.02] py-2.5 [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+    <Link href="/about#status" className="block overflow-hidden border-b border-foreground/10 bg-foreground/[0.02] py-2.5 [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
       <div className="flex w-max animate-marquee">{row}{row}</div>
     </Link>
   );
@@ -169,7 +188,7 @@ function AccountMenu() {
         <DropdownMenuGroup>
         <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">Try it with a sample account</DropdownMenuLabel>
         {session?.users.filter((u) => SAMPLE_ROLES[u.id]).map((u) => (
-          <DropdownMenuItem key={u.id} onClick={() => setActor(u.id)} className={`flex cursor-pointer items-center gap-2.5 py-2 ${actor?.id === u.id ? "bg-white/[0.05]" : ""}`}>
+          <DropdownMenuItem key={u.id} onClick={() => setActor(u.id)} className={`flex cursor-pointer items-center gap-2.5 py-2 ${actor?.id === u.id ? "bg-foreground/[0.05]" : ""}`}>
             <Avatar name={u.display_name} /> <span className="flex-1">{u.display_name}</span>
             <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">{SAMPLE_ROLES[u.id]}</span>
             {actor?.id === u.id && <Check className="h-4 w-4 text-primary" />}
