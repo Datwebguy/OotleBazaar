@@ -62,6 +62,10 @@ const routes: [string, string, Handler][] = [
     }
     return B.createJob(needUser(c), c.body?.prepared, c.body?.inputs ?? {}, c.agent ? "agent" : "api");
   }],
+  ["POST", "jobs/:id/transactions", async (c) => {
+    scope(c, "jobs:approve");
+    return B.recordLiveTransaction(needUser(c), c.params[1], c.body ?? {});
+  }],
   ["GET", "jobs", async (c) => {
     scope(c, "jobs:read");
     const p = c.req.nextUrl.searchParams;

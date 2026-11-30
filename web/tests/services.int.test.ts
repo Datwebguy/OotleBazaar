@@ -196,3 +196,14 @@ async function deliverAs(who: string, jobId: string) {
   const out = await B.storeFile(who, "c.csv", "text/csv", csv("a\n"));
   return B.submitDelivery(who, jobId, { description: "x", outputs: [{ output_name: "normalized_csv", file_id: out.id }] });
 }
+
+describe("recordLiveTransaction guards", () => {
+  it("refuses unknown actions, preview jobs and non-parties", async () => {
+    const { job } = await hire();
+    const id = (job as { job_id: string }).job_id;
+    const tx = "ab".repeat(32);
+    await expectErr(B.recordLiveTransaction(BUYER, id, { action: "steal", transaction_id: tx }), "INVALID_INPUT");
+    await expectErr(B.recordLiveTransaction(BUYER, id, { action: "approve", transaction_id: tx }), "INVALID_INPUT", "Preview");
+    await expectErr(B.recordLiveTransaction(OTHER, id, { action: "approve", transaction_id: tx }), "UNAUTHORIZED_OPERATION");
+  });
+});

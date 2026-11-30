@@ -13,6 +13,7 @@ import { validateSpec, ServiceSpec, validateInputs } from "@/lib/spec";
 import { getNetwork, NETWORKS } from "@/lib/network";
 import { prepareAgreement, PartyRef, hashInputs } from "@/lib/agreement";
 import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus } from "@/lib/sim/jobAgreementSim";
+import { verifyTransaction } from "@/lib/chainVerify";
 import { CSV_CLEANING_SPEC, SAMPLE_SERVICES } from "@/lib/demoServices";
 
 export class AppError extends Error {
@@ -417,6 +418,62 @@ async function runContractCall(
     if (extra) await extra(q as unknown as typeof sql, { epoch, next, tx });
     if (["Released", "TimeoutSettled", "Refunded"].includes(next.state)) {
       await writeCompletionRecord(q as unknown as typeof sql, j, next, tx, epoch);
+    }
+  });
+  return getJob(jobId, actorId);
+}
+
+const LIVE_ACTIONS: Record<string, { topic: string; from: string[]; to: string; actor: "buyer" | "provider"; epochKey: string }> = {
+  fund: { topic: "AgreementFunded", from: ["awaiting_funding"], to: "funded", actor: "buyer", epochKey: "funded_epoch" },
+  submit_delivery: { topic: "DeliverySubmitted", from: ["funded", "revision_requested"], to: "delivered", actor: "provider", epochKey: "submitted_epoch" },
+  request_revision: { topic: "RevisionRequested", from: ["delivered"], to: "revision_requested", actor: "buyer", epochKey: "requested_epoch" },
+  approve: { topic: "AgreementReleased", from: ["delivered"], to: "released", actor: "buyer", epochKey: "settled_epoch" },
+  claim_review_timeout: { topic: "ReviewTimeoutSettled", from: ["delivered"], to: "timeout_settled", actor: "provider", epochKey: "settled_epoch" },
+  claim_refund: { topic: "AgreementRefunded", from: ["funded", "revision_requested"], to: "refunded", actor: "buyer", epochKey: "settled_epoch" },
+};
+
+/**
+ * Live networks: a job changes state only after the indexer confirms the transaction committed and that it
+ * emitted the expected JobAgreement event for this exact agreement hash. The client's word is never enough.
+ */
+export async function recordLiveTransaction(actorId: string, jobId: string, body: { action?: string; transaction_id?: string; component_address?: string }) {
+  const a = LIVE_ACTIONS[String(body?.action)];
+  if (!a) throw new AppError("INVALID_INPUT", `action must be one of ${Object.keys(LIVE_ACTIONS).join(", ")}`, 422);
+  const txId = String(body?.transaction_id ?? "").toLowerCase();
+  const [j] = await sql`select j.*, a.agreement_json from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.buyer_id !== actorId && j.provider_id !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", "Not a party to this job", 403);
+  if (j.network === "simulation") throw new AppError("INVALID_INPUT", "Preview jobs run on the preview ledger, not through wallet transactions", 409);
+  if ((a.actor === "buyer" ? j.buyer_id : j.provider_id) !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", `Only the ${a.actor} records this action`, 403);
+  if (!a.from.includes(j.status)) throw new AppError("INVALID_STATE", `A job that is ${j.status} cannot take this action`, 409);
+  const net = NETWORKS[j.network as keyof typeof NETWORKS] as { indexerUrl?: string } | undefined;
+  const indexerUrl = process.env.ESME_INDEXER_URL || net?.indexerUrl;
+  if (!indexerUrl) throw new AppError("NETWORK_UNAVAILABLE", "No indexer is configured for this network (set ESME_INDEXER_URL)", 503);
+  if (a.to === "funded" && !/^component_[0-9a-f]{64}$/.test(String(body.component_address ?? ""))) throw new AppError("INVALID_INPUT", "component_address of the new agreement is required to record funding", 422);
+  const [dup] = await sql`select job_id from chain_transactions where network = ${j.network} and transaction_id = ${txId}`;
+  if (dup) throw new AppError("DUPLICATE_TRANSACTION", "This transaction has already been recorded", 409);
+  let v;
+  try {
+    v = await verifyTransaction({ indexerUrl, transactionId: txId, expectedTopic: a.topic, agreementHash: j.agreement_hash });
+  } catch (e) {
+    throw new AppError("NETWORK_UNAVAILABLE", `Could not reach the indexer: ${(e as Error).message}`, 503);
+  }
+  if (!v.verified) throw new AppError("TRANSACTION_NOT_VERIFIED", v.reason ?? "Transaction could not be verified", 409);
+  const epoch = Number(v.event!.payload[a.epochKey] ?? 0);
+  await sql.begin(async (q) => {
+    const upd = await q`update jobs set status = ${a.to}, updated_at = now()
+      ${a.to === "funded" ? q`, contract_component_address = ${body.component_address as string}` : q``}
+      where id = ${jobId} and status = ${j.status} returning id`;
+    if (!upd.length) throw new AppError("CONFLICT", "Job changed concurrently; retry", 409);
+    await q`insert into chain_transactions (id, job_id, transaction_id, transaction_type, network, status, confirmed_at, receipt_data)
+      values (${newId("ctx")}, ${jobId}, ${txId}, ${body.action as string}, ${j.network}, 'accepted', now(), ${q.json({ event: v.event!.topic, epoch } as never)})`;
+    await q`insert into job_events (job_id, event_type, actor_id, previous_status, new_status, epoch, transaction_id, event_data)
+      values (${jobId}, ${a.topic}, ${actorId}, ${j.status}, ${a.to}, ${epoch}, ${txId}, ${q.json({ verified: "indexer" } as never)})`;
+    if (a.to === "funded") await q`update job_agreements set funded_epoch = ${epoch} where job_id = ${jobId}`;
+    if (["released", "timeout_settled", "refunded"].includes(a.to)) {
+      const [{ n }] = await q`select count(*)::int as n from job_events where job_id = ${jobId} and event_type = 'RevisionRequested'`;
+      const state = { state: a.to === "released" ? "Released" : a.to === "timeout_settled" ? "TimeoutSettled" : "Refunded", revisions_used: n } as SimAgreement;
+      await writeCompletionRecord(q as unknown as typeof sql, j, state, txId, epoch);
     }
   });
   return getJob(jobId, actorId);
