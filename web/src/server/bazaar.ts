@@ -172,7 +172,11 @@ export async function searchServices(opts: { q?: string; category?: string; prov
   const rows = await sql`
     select s.id as service_id, s.provider_id, u.display_name as provider_name, s.status, s.current_version,
       v.name, v.specification_json->>'short_description' as short_description, v.category,
-      v.price_amount::text as price_amount, v.asset_id, v.specification_hash
+      v.price_amount::text as price_amount, v.asset_id, v.specification_hash,
+      jsonb_array_length(v.specification_json->'acceptance_criteria') as checks,
+      (v.specification_json->'revision_policy'->>'maximum_revisions')::int as revisions,
+      (v.specification_json->'delivery'->>'delivery_time_value') || ' ' || (v.specification_json->'delivery'->>'delivery_time_unit') as turnaround,
+      (select count(*)::int from completion_records c where c.service_id = s.id) as completed
     from services s
     join service_spec_versions v on v.service_id = s.id and v.version = s.current_version
     join users u on u.id = s.provider_id

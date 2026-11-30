@@ -7,11 +7,11 @@
 /* Ootle Bazaar design system: deep navy surfaces, cyan to teal accents, dark first. */
 :root {
   --radius: 0.875rem;
-  --background: #050914;
+  --background: #07090f;
   --foreground: #e7eefb;
-  --card: #0b1222;
+  --card: #0d1119;
   --card-foreground: #e7eefb;
-  --popover: #0b1222;
+  --popover: #0d1119;
   --popover-foreground: #e7eefb;
   --primary: #22d3ee;
   --primary-foreground: #031520;
@@ -70,14 +70,21 @@
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html { color-scheme: dark; }
+  html { color-scheme: dark; overflow-x: clip; }
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 14px;
     background-image:
-      radial-gradient(1200px 600px at 80% -10%, rgba(34, 211, 238, 0.10), transparent 60%),
-      radial-gradient(900px 500px at -10% 10%, rgba(45, 212, 191, 0.08), transparent 60%);
+      radial-gradient(1100px 700px at 85% -5%, rgba(34, 211, 238, 0.09), transparent 60%),
+      radial-gradient(900px 600px at -10% 30%, rgba(30, 64, 175, 0.16), transparent 60%);
     background-attachment: fixed;
   }
+  body::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60; opacity: 0.07; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  h1, h2, h3, .font-display { font-family: var(--font-geist-sans), system-ui, sans-serif; letter-spacing: -0.035em; font-weight: 700; }
   ::selection { background: rgba(34, 211, 238, 0.35); }
 }
 
@@ -117,11 +124,16 @@
   }
 
   /* Shared primitives used across pages */
-  .card { @apply rounded-xl border border-border bg-card/70 backdrop-blur-sm; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-secondary/80 px-4 py-2 text-sm font-medium text-foreground transition hover:bg-accent hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50; }
-  .btn-primary { @apply border-transparent bg-gradient-to-r from-cyan-400 to-teal-400 text-primary-foreground font-semibold shadow-[0_0_24px_-6px_rgba(34,211,238,0.7)] hover:brightness-110 hover:from-cyan-300 hover:to-teal-300; }
+  .card { @apply rounded-lg border border-white/10 bg-card/80 backdrop-blur-sm; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.06] px-4 py-2 text-[12.5px] font-medium uppercase tracking-[0.08em] text-foreground transition hover:bg-white/[0.12] hover:border-white/30 disabled:pointer-events-none disabled:opacity-50; }
+  .btn-primary { @apply border-white bg-white text-black hover:bg-white/90 hover:border-white/90; }
+  .btn-accent { @apply border-transparent bg-gradient-to-r from-cyan-400 to-teal-400 text-[#031520] font-semibold hover:brightness-110; }
+  .eyebrow { @apply text-[12px] uppercase tracking-[0.14em] text-primary; }
+  .art { position: relative; overflow: hidden; isolation: isolate; }
+  .art::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: .35; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.2' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
   .input { @apply w-full rounded-lg border border-input bg-background/60 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 transition focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20; }
-  .label { @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-muted-foreground; }
+  .label { @apply mb-1.5 block text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground; }
   .mono { font-family: var(--font-geist-mono), ui-monospace, monospace; }
 }
 

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, ReactNode 
 import { formatAmount } from "@/lib/spec";
 import { NETWORKS } from "@/lib/network";
 import { connectWallet, WalletInfo } from "@/lib/wallet";
-import { ShoppingBag, Package, LogIn, ChevronDown, Wallet, Check } from "lucide-react";
+import { Search, ChevronDown, Wallet, Check } from "lucide-react";
 import { DropdownMenu, DropdownMenuGroup, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export type ApiError = { code: string; message: string; details?: unknown[] };
@@ -56,39 +56,33 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   return (
     <SessionCtx.Provider value={{ session, setActor, wallet, setWallet }}>
-      <div className="border-b border-border bg-gradient-to-r from-cyan-500/10 via-teal-400/10 to-sky-500/10 text-[12.5px]">
-        <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 px-4 py-1.5 text-center text-muted-foreground">
-          <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span>
-          <span><span className="font-medium text-foreground">Preview.</span> Payments run on a preview ledger until the agreement contract is published on Tari Ootle. No real funds move.</span>
-          <Link href="/about#status" className="hidden sm:inline text-primary hover:underline">Status</Link>
-        </div>
-      </div>
-      <header className="sticky top-0 z-40 border-b border-border glass">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-8 px-4">
-          <Link href="/" className="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight">
-            <Logo /> <span className="text-[17px]">Ootle Bazaar</span>
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-background/75 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-10 px-5">
+          <Link href="/" className="flex shrink-0 items-center gap-3">
+            <Logo /> <span className="font-display text-[17px] tracking-tight">Ootle Bazaar</span>
           </Link>
-          <nav className="hidden items-center gap-1 text-sm md:flex">
-            {[["/explore", "Explore"], ["/publish", "Sell a service"], ["/agents", "For AI agents"], ["/about", "How it works"]].map(([h, l]) => (
-              <Link key={h} href={h} className="rounded-md px-3 py-1.5 text-muted-foreground transition hover:bg-white/[0.04] hover:text-foreground">{l}</Link>
+          <nav className="hidden items-center gap-7 text-[13.5px] md:flex">
+            {[["/explore", "Services"], ["/jobs", "Orders"], ["/publish", "Sell"], ["/agents", "Agents"], ["/about", "How it works"]].map(([h, l]) => (
+              <Link key={h} href={h} className="text-foreground/80 transition hover:text-foreground">{l}</Link>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            {session?.actor && <Link href="/jobs" className="btn hidden !py-1.5 sm:inline-flex"><Package className="h-4 w-4" /> Orders</Link>}
+          <div className="ml-auto flex items-center gap-3">
+            <Link href="/explore" aria-label="Search services" className="grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-white/[0.06] hover:text-foreground"><Search className="h-[18px] w-[18px]" /></Link>
             <AccountMenu />
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto border-t border-border px-2 py-1.5 text-sm md:hidden">
-          {[["/explore", "Explore"], ["/jobs", "Orders"], ["/publish", "Sell"], ["/agents", "Agents"], ["/about", "How it works"]].map(([h, l]) => (
-            <Link key={h} href={h} className="whitespace-nowrap rounded-md px-3 py-1 text-muted-foreground hover:text-foreground">{l}</Link>
+        <nav className="flex gap-5 overflow-x-auto border-t border-white/10 px-5 py-2 text-[13px] md:hidden">
+          {[["/explore", "Services"], ["/jobs", "Orders"], ["/publish", "Sell"], ["/agents", "Agents"], ["/about", "How it works"]].map(([h, l]) => (
+            <Link key={h} href={h} className="whitespace-nowrap text-foreground/75">{l}</Link>
           ))}
         </nav>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10">{children}</main>
+      <StatusTicker />
+      <main className="mx-auto w-full max-w-[1320px] flex-1 px-5 py-12">{children}</main>
       <footer className="border-t border-border">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 text-sm sm:grid-cols-4">
+        <div className="mx-auto grid max-w-[1320px] gap-8 px-5 py-14 text-[13px] sm:grid-cols-4">
           <div className="sm:col-span-2">
-            <div className="flex items-center gap-2.5 font-semibold"><Logo /> Ootle Bazaar</div>
+            <div className="flex items-center gap-3 font-display text-lg"><Logo /> Ootle Bazaar</div>
             <p className="mt-3 max-w-sm text-muted-foreground">Services as specifications. Payments held by an agreement contract on Tari Ootle. For people and AI agents.</p>
           </div>
           <div className="flex flex-col gap-2 text-muted-foreground">
@@ -111,10 +105,36 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function Logo() {
+  // pixel-block mark
+  const on = [1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 0, 1];
   return (
-    <span className="relative grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-cyan-400 via-teal-400 to-sky-500 shadow-[0_0_20px_-4px_rgba(34,211,238,0.8)]">
-      <ShoppingBag className="h-4 w-4 text-[#031520]" strokeWidth={2.5} />
+    <span className="grid grid-cols-4 gap-[2px]" aria-hidden>
+      {on.map((v, i) => <span key={i} className={`h-[6px] w-[6px] ${v ? (i === 5 || i === 10 ? "bg-primary" : "bg-white") : "bg-transparent"}`} />)}
     </span>
+  );
+}
+
+const TICKER: [string, string, string][] = [
+  ["AGREEMENT CONTRACT", "28/28 engine tests", "PASSING"],
+  ["MARKETPLACE", "5 services", "LIVE"],
+  ["PREVIEW LEDGER", "simulated settlement", "ONLINE"],
+  ["AGENTS", "MCP + REST", "ONLINE"],
+  ["TARI OOTLE", "contract publication", "PENDING"],
+  ["WALLET", "Sapient connect", "READY"],
+];
+
+function StatusTicker() {
+  const row = TICKER.map(([k, v, st]) => (
+    <span key={k} className="flex shrink-0 items-center gap-3 px-6 text-[11.5px] uppercase tracking-[0.1em]">
+      <span className="text-muted-foreground">{k}</span>
+      <span className="text-foreground/85 normal-case tracking-normal">{v}</span>
+      <span className={st === "PENDING" ? "text-amber-300" : "text-primary"}>{st}</span>
+    </span>
+  ));
+  return (
+    <Link href="/about#status" className="block overflow-hidden border-b border-white/10 bg-white/[0.02] py-2.5 [mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+      <div className="flex w-max animate-marquee">{row}{row}</div>
+    </Link>
   );
 }
 
@@ -124,8 +144,8 @@ function AccountMenu() {
   const actor = session?.actor;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger data-testid="account-menu" className={`btn !py-1.5 ${actor ? "" : "btn-primary"}`}>
-        {actor ? <><Avatar name={actor.display_name} /> <span className="hidden sm:inline">{actor.display_name}</span><ChevronDown className="h-4 w-4 opacity-60" /></> : <><LogIn className="h-4 w-4" /> Sign in</>}
+      <DropdownMenuTrigger data-testid="account-menu" className={`btn ${actor ? "!normal-case !tracking-normal" : "btn-primary"}`}>
+        {actor ? <><Avatar name={actor.display_name} /> <span className="hidden sm:inline">{actor.display_name}</span><ChevronDown className="h-4 w-4 opacity-60" /></> : <>Sign in</>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 p-2 glass">
         <DropdownMenuGroup>

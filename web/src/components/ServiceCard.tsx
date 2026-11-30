@@ -1,40 +1,57 @@
 "use client";
 import Link from "next/link";
-import { ArrowUpRight, Database, FileText, FlaskConical, Languages, Accessibility, Sparkles } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { Avatar, money, CATEGORY_LABEL } from "@/components/ui";
-import { SpotlightCard } from "@/components/fx";
+import { ServiceArt } from "@/components/art";
+import { motion } from "@/components/fx";
+import { Database } from "lucide-react";
 
-export type ServiceRow = { service_id: string; provider_id: string; provider_name: string; name: string; short_description: string; category: string; price_amount: string; asset_id: string; current_version: number };
-
-export const CATEGORY_ICON: Record<string, typeof Database> = {
-  "data-services": Database,
-  "document-services": FileText,
-  "software-testing": FlaskConical,
-  translation: Languages,
-  "web-audits": Accessibility,
+export type ServiceRow = {
+  service_id: string; provider_id: string; provider_name: string; name: string; short_description: string; category: string;
+  price_amount: string; asset_id: string; current_version: number; checks?: number; revisions?: number; turnaround?: string; completed?: number;
 };
+export const CATEGORY_ICON: Record<string, typeof Database> = {};
 
-export function ServiceCard({ s }: { s: ServiceRow }) {
-  const Icon = CATEGORY_ICON[s.category] ?? Sparkles;
+export function TokenBadge() {
+  return <span className="grid h-5 w-5 place-items-center rounded-full bg-gradient-to-br from-cyan-300 to-teal-500 text-[10px] font-bold text-[#031520]">T</span>;
+}
+
+/** OKX-style horizontal listing row. */
+export function ServiceListRow({ s }: { s: ServiceRow }) {
   return (
-    <Link href={`/services/${s.service_id}`} className="block h-full">
-      <SpotlightCard className="h-full p-5">
-        <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-white/[0.03] px-2.5 py-1 text-xs text-muted-foreground">
-              <Icon className="h-3.5 w-3.5 text-primary" /> {CATEGORY_LABEL[s.category] ?? s.category}
-            </span>
-            <ArrowUpRight className="h-4 w-4 text-muted-foreground transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
-          </div>
-          <h3 className="mt-4 text-[17px] font-semibold leading-snug">{s.name}</h3>
-          <p className="mt-2 line-clamp-3 flex-1 text-sm text-muted-foreground">{s.short_description}</p>
-          <div className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-sm">
-            <Avatar name={s.provider_name} />
-            <span className="truncate text-muted-foreground">{s.provider_name}</span>
-            <span className="ml-auto text-lg font-semibold">{money(s.price_amount, s.asset_id)}</span>
+    <motion.div whileHover={{ x: 4 }} transition={{ type: "spring", stiffness: 400, damping: 30 }}>
+      <Link href={`/services/${s.service_id}`} className="group flex overflow-hidden rounded-lg border border-white/10 bg-card/80 transition hover:border-primary/40 hover:bg-[#101624]">
+        <ServiceArt id={s.service_id} category={s.category} className="h-auto w-28 shrink-0 sm:w-40" />
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{CATEGORY_LABEL[s.category] ?? s.category}</div>
+          <h3 className="truncate text-lg sm:text-xl">{s.name}</h3>
+          <p className="line-clamp-1 text-[13px] text-muted-foreground">{s.short_description}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-foreground/85">
+            <span className="flex items-center gap-1.5"><Avatar name={s.provider_name} size={18} /> {s.provider_name}</span>
+            {s.checks != null && <><span className="text-white/20">|</span><span>{s.checks} acceptance checks</span></>}
+            {s.revisions != null && <><span className="text-white/20">|</span><span>{s.revisions} revision</span></>}
+            {s.turnaround && <><span className="hidden text-white/20 sm:inline">|</span><span className="hidden sm:inline">~{s.turnaround}</span></>}
           </div>
         </div>
-      </SpotlightCard>
+        <div className="flex shrink-0 flex-col items-end justify-center gap-2 pr-5 pl-2">
+          <span className="flex items-center gap-2 text-xl font-semibold sm:text-2xl"><TokenBadge />{money(s.price_amount, "").trim()}<span className="text-[12px] font-normal text-muted-foreground">TARI</span></span>
+          <ArrowUpRight className="h-4 w-4 text-muted-foreground transition group-hover:text-primary" />
+        </div>
+      </Link>
+    </motion.div>
+  );
+}
+
+/** Compact card variant (provider page). */
+export function ServiceCard({ s }: { s: ServiceRow }) {
+  return (
+    <Link href={`/services/${s.service_id}`} className="group block overflow-hidden rounded-lg border border-white/10 bg-card/80 transition hover:border-primary/40">
+      <ServiceArt id={s.service_id} category={s.category} className="h-36 w-full" />
+      <div className="p-4">
+        <div className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{CATEGORY_LABEL[s.category] ?? s.category}</div>
+        <h3 className="mt-1 text-lg leading-snug">{s.name}</h3>
+        <div className="mt-3 flex items-center gap-2 text-lg font-semibold"><TokenBadge />{money(s.price_amount, "").trim()} <span className="text-[12px] font-normal text-muted-foreground">TARI</span></div>
+      </div>
     </Link>
   );
 }
