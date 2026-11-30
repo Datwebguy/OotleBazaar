@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Check, Code2, Eye } from "lucide-react";
 import { api, ErrorBox, ApiError, NeedActor, useSession, money, CATEGORY_LABEL } from "@/components/ui";
 import { validateSpec, parseAmount, formatAmount, type ServiceSpec } from "@/lib/spec";
-import { ServiceListRow } from "@/components/ServiceCard";
+import { ServiceCard } from "@/components/ServiceCard";
 import { CSV_CLEANING_SPEC } from "@/lib/demoServices";
 
 type In = ServiceSpec["inputs"][number];
@@ -194,7 +194,7 @@ export default function Publish() {
 
       <aside className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:self-start">
         <p className="label">Preview</p>
-        {full && <ServiceListRow s={{ service_id: target || "preview", provider_id: session.actor.id, provider_name: session.actor.display_name, name: spec.name || "Your service name", short_description: spec.short_description || "Your one-line summary", category: spec.category, price_amount: full.pricing.price_amount, asset_id: "TARI", current_version: 1, checks: spec.acceptance_criteria.length, revisions: spec.revision_policy.maximum_revisions, turnaround: `${spec.delivery.delivery_time_value} ${spec.delivery.delivery_time_unit}` }} />}
+        {full && <ServiceCard s={{ service_id: target || "preview", provider_id: session.actor.id, provider_name: session.actor.display_name, name: spec.name || "Your service name", short_description: spec.short_description || "Your one-line summary", category: spec.category, price_amount: full.pricing.price_amount, asset_id: "TARI", current_version: 1, checks: spec.acceptance_criteria.length, revisions: spec.revision_policy.maximum_revisions, turnaround: `${spec.delivery.delivery_time_value} ${spec.delivery.delivery_time_unit}` }} />}
         <div className="card p-5 text-[13px]">
           {check.ok ? <p className="flex items-center gap-2 text-primary"><Check className="h-4 w-4" /> Ready to publish</p> : (
             <>
