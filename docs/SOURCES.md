@@ -76,62 +76,6 @@ https://community.tari.com/t/ootle-launch-date-and-launch-contest-rules/323
 
 Primary source for general eligibility, licensing, prizes, and deadline rules.
 
-## Market research
-
-### OKX AI
-
-https://www.okx.com/en-us/learn/okx-ai
-
-### BNB Chain Build the Era
-
-https://www.bnbchain.org/en/hackathons/smart-money-era
-
-### BNB Chain Set and Earn
-
-https://www.bnbchain.org/en/hackathons/smart-money-era-set-and-earn
-
-### Coinbase Agents in Action winners
-
-https://www.coinbase.com/developer-platform/discover/launches/agents-in-action-winners
-
-### Infinite Bazaar
-
-https://github.com/ClarenceL/infinite-bazaar-demo
-
-### MCPay.fun
-
-https://github.com/web3-2025/mcpay.fun
-
-## Tari project examples
-
-### OotleGig
-
-https://github.com/GHEA12/ootlegig
-
-### PieceWork
-
-https://github.com/tegar07257/piecework
-
-### BountyVault
-
-https://github.com/zxuan001/tari-bounty-vault
-
-### Ootle Bounty
-
-https://github.com/taufik52/ootle-bounty
-
-### OotleInvoice
-
-https://github.com/lisaaai200/ootleinvoice
-
-### Allowance
-
-https://github.com/boowenchen/ootle-allowance
-
-### hidebox
-
-https://github.com/c7b/hidebox
-
 ## Canonical JSON
 
 RFC 8785: JSON Canonicalization Scheme
@@ -145,8 +89,6 @@ Reference for deterministic JSON serialization.
 Official documentation takes priority over old tutorials and example snippets.
 
 Repository code must be inspected before relying on a specific implementation claim.
-
-Contest submissions are useful sources for reported project features. They are not independent security audits.
 
 Network deployment claims require verifiable transaction or explorer evidence.
 

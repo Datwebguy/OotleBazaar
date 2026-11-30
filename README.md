@@ -105,7 +105,6 @@ The implementation must use current, verified Tari Ootle tooling. The coding age
 - `docs/ARCHITECTURE.md`
 - `docs/SECURITY_AND_PRIVACY.md`
 - `docs/TESTING_AND_ACCEPTANCE.md`
-- `docs/RESEARCH.md`
 - `docs/CONTEST_SUBMISSION.md`
 - `docs/OPEN_DECISIONS.md`
 - `AGENTS.md`
