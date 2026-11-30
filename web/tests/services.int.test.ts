@@ -303,3 +303,19 @@ describe("live-network (esmeralda) job with wallet requests and verified recordi
     expect(r.code).toBe("INVALID_STATE"); // nothing delivered yet
   });
 });
+
+describe("retireService", () => {
+  it("lets only the provider retire a listing, removes it from search and blocks new orders, but keeps existing ones", async () => {
+    const { job } = await hire();
+    const id = (job as { job_id: string }).job_id;
+    await expectErr(B.retireService(OTHER, serviceId), "UNAUTHORIZED_OPERATION");
+    await B.retireService(PROVIDER, serviceId);
+    const r = await B.searchServices({ q: "csv" });
+    expect(r.results.find((x) => x.service_id === serviceId)).toBeUndefined();
+    const src = await B.storeFile(BUYER, "x.csv", "text/csv", csv("id\n1\n"));
+    const inputs = { source_csv: src, target_schema: "id:integer", cleaning_rules: "trim", row_removal_policy: "never_remove" };
+    await expectErr(B.prepareJob(BUYER, serviceId, 1, inputs), "SERVICE_INACTIVE");
+    expect(((await B.getJob(id, BUYER)) as { status: string }).status).toBe("funded");
+    await sql`update services set status = 'active' where id = ${serviceId}`;
+  });
+});

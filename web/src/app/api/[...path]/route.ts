@@ -45,6 +45,7 @@ const routes: [string, string, Handler][] = [
   ["POST", "services", async (c) => B.publishService(needHuman(c), c.body?.specification)],
   ["GET", "services/:id", async (c) => { scope(c, "services:read"); return B.getService(c.params[1]); }],
   ["GET", "services/:id/versions/:v", async (c) => { scope(c, "services:read"); return B.getService(c.params[1], Number(c.params[3])); }],
+  ["POST", "services/:id/retire", async (c) => B.retireService(needHuman(c), c.params[1])],
   ["POST", "services/:id/versions", async (c) => B.publishVersion(needHuman(c), c.params[1], c.body?.specification)],
   ["POST", "services/:id/validate-inputs", async (c) => {
     scope(c, "services:read");

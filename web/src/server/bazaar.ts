@@ -98,6 +98,15 @@ async function partyRef(userId: string, network: string): Promise<PartyRef> {
   return { user_id: userId, account: network === "simulation" ? w.account_address : w.account_component, public_key: w.public_key };
 }
 
+/** A provider retires their own listing: it leaves search and cannot be hired. Existing orders keep their agreed version. */
+export async function retireService(providerId: string, serviceId: string) {
+  const [svc] = await sql`select provider_id, status from services where id = ${serviceId}`;
+  if (!svc) throw new AppError("SERVICE_NOT_FOUND", "Service not found", 404);
+  if (svc.provider_id !== providerId) throw new AppError("UNAUTHORIZED_OPERATION", "Only the provider can retire this listing", 403);
+  await sql`update services set status = 'retired' where id = ${serviceId}`;
+  return { service_id: serviceId, status: "retired" };
+}
+
 export async function providerProfile(providerId: string) {
   const user = await getUser(providerId);
   const services = await sql`
