@@ -69,8 +69,8 @@ describe("network epoch configuration", () => {
     const esme = NETWORKS.esmeralda;
     expect(esme.epochEstimateVerified).toBe(false);
     expect(defaultWindows(esme)).toEqual({ delivery_window_epochs: 240, review_window_epochs: 69, revision_window_epochs: 103 });
-    expect(approxDuration(504, esme)).toBe("about 7 days (estimate)");
-    expect(approxDuration(144, esme)).toBe("about 48 hours (estimate)");
+    expect(approxDuration(240, esme)).toBe("about 7 days (estimate)");
+    expect(approxDuration(69, esme)).toBe("about 48 hours (estimate)");
     expect(epochsFor(1, esme)).toBe(1);
   });
 });
