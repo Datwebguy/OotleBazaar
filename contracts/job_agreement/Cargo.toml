@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "job_agreement"
+version = "0.1.0"
+edition = "2024"
+description = "Ootle Bazaar JobAgreement template: funded service agreement with delivery, review, revision and refund conditions enforced on Tari Ootle."
+license = "MIT"
+
+[dependencies]
+tari_template_lib = "0.42.1"
+
+[dev-dependencies]
+tari_template_test_tooling = "0.57.0"
+tari_ootle_transaction = "0.57.0"
+tari_engine_types = "0.57.0"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
