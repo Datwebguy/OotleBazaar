@@ -34,13 +34,13 @@ function Explore() {
         <button className="btn btn-primary">Search</button>
       </form>
       <div className="flex flex-wrap gap-2 text-sm">
-        <button onClick={() => go({ category: "" })} className={`rounded-full border px-3 py-1 ${!category ? "border-accent bg-accent text-accent-ink" : "border-line bg-panel"}`}>All</button>
+        <button onClick={() => go({ category: "" })} className={`rounded-full border px-3 py-1 ${!category ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}>All</button>
         {Object.entries(CATEGORY_LABEL).map(([k, v]) => (
-          <button key={k} onClick={() => go({ category: k })} className={`rounded-full border px-3 py-1 ${category === k ? "border-accent bg-accent text-accent-ink" : "border-line bg-panel"}`}>{v}</button>
+          <button key={k} onClick={() => go({ category: k })} className={`rounded-full border px-3 py-1 ${category === k ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}>{v}</button>
         ))}
       </div>
       <ErrorBox error={error} />
-      {rows?.length === 0 && <p className="text-muted">No services match your search.</p>}
+      {rows?.length === 0 && <p className="text-muted-foreground">No services match your search.</p>}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{rows?.map((s) => <ServiceCard key={s.service_id} s={s} />)}</div>
     </div>
   );

@@ -20,17 +20,17 @@ export default function Orders() {
       <h1 className="text-3xl font-bold tracking-tight">My orders</h1>
       <div className="flex gap-2 text-sm">
         {(["buyer", "provider"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`rounded-full border px-4 py-1.5 ${tab === t ? "border-accent bg-accent text-accent-ink" : "border-line bg-panel"}`}>{t === "buyer" ? "Buying" : "Selling"}</button>
+          <button key={t} onClick={() => setTab(t)} className={`rounded-full border px-4 py-1.5 ${tab === t ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}>{t === "buyer" ? "Buying" : "Selling"}</button>
         ))}
       </div>
       <ErrorBox error={error} />
-      {rows && shown.length === 0 && <div className="card p-8 text-center text-muted">{tab === "buyer" ? <>No orders yet. <Link className="underline" href="/explore">Explore services</Link></> : "No orders for your services yet."}</div>}
-      <div className="card divide-y divide-line">
+      {rows && shown.length === 0 && <div className="card p-8 text-center text-muted-foreground">{tab === "buyer" ? <>No orders yet. <Link className="underline" href="/explore">Explore services</Link></> : "No orders for your services yet."}</div>}
+      <div className="card divide-y divide-border">
         {shown.map((j) => (
-          <Link key={j.job_id} href={`/jobs/${j.job_id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-bg">
+          <Link key={j.job_id} href={`/jobs/${j.job_id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-white/[0.03]">
             <div className="flex-1 min-w-0">
               <div className="font-medium truncate">{j.service_name}</div>
-              <div className="text-xs text-muted">Updated {new Date(j.updated_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
+              <div className="text-xs text-muted-foreground">Updated {new Date(j.updated_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
             </div>
             <Status value={j.status} role={j.viewer_role} />
             <span className="font-semibold w-24 text-right">{money(j.amount, j.asset_id)}</span>

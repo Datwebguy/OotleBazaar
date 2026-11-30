@@ -21,8 +21,8 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const shot = async (n) => shots && page.screenshot({ path: path.join(shots, n + ".png"), fullPage: true });
 const step = (s) => console.log("STEP", s);
 const as = async (name) => {
-  await page.locator("header button[aria-expanded]").click();
-  await page.locator("header").getByRole("button", { name: new RegExp(name) }).click();
+  await page.locator('[data-testid="account-menu"]').click();
+  await page.getByRole("menuitem", { name: new RegExp(name) }).click();
   await page.waitForTimeout(500);
 };
 

@@ -45,16 +45,16 @@ export default function Publish() {
   return (
     <div className="space-y-4 max-w-4xl">
       <h1 className="text-3xl font-bold tracking-tight">Sell a service</h1>
-      <p className="text-muted">Describe exactly what buyers provide, what you deliver and how the work is checked. Any kind of service works. Each publish creates a new version; orders already placed keep the version they were placed against. Edit the listing below (it is also what AI agents read).</p>
+      <p className="text-muted-foreground">Describe exactly what buyers provide, what you deliver and how the work is checked. Any kind of service works. Each publish creates a new version; orders already placed keep the version they were placed against. Edit the listing below (it is also what AI agents read).</p>
       <div className="flex flex-wrap gap-2 items-center text-sm">
-        <span className="text-muted">Start from</span>
+        <span className="text-muted-foreground">Start from</span>
         <select className="input !w-auto" value={target} onChange={(e) => loadVersion(e.target.value)}>
           <option value="">New service (template)</option>
           {mine.map((s) => <option key={s.service_id} value={s.service_id}>New version of: {s.name}</option>)}
         </select>
       </div>
       <textarea className="input mono text-xs" rows={24} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} aria-label="Specification JSON" />
-      {local.ok ? <p className="text-sm text-ok">Specification is valid.</p> : <ErrorBox error={{ code: "INVALID_SPEC", message: "Fix these before publishing", details: local.errors }} />}
+      {local.ok ? <p className="text-sm text-emerald-400">Specification is valid.</p> : <ErrorBox error={{ code: "INVALID_SPEC", message: "Fix these before publishing", details: local.errors }} />}
       <ErrorBox error={error} />
       <button className="btn btn-primary" disabled={!local.ok} onClick={submit}>{target ? "Publish new version" : "Publish service"}</button>
       {done && <p className="text-sm">Published <Link className="underline" href={`/services/${done.service_id}?version=${done.version}`}>version {done.version}</Link> · <Hash value={done.specification_hash} label="spec hash" /></p>}

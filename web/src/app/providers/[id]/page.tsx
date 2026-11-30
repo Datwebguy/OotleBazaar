@@ -8,7 +8,7 @@ import { ServiceCard } from "@/components/ServiceCard";
 const OUTCOME_LABEL: Record<string, string> = { approved: "Approved", approved_after_revision: "Approved after revision", timeout_settled: "Paid after review window ended", refunded: "Refunded" };
 
 export default function Page() {
-  return <Suspense fallback={<p className="text-muted">Loading…</p>}><ProviderPage /></Suspense>;
+  return <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}><ProviderPage /></Suspense>;
 }
 
 function ProviderPage() {
@@ -17,7 +17,7 @@ function ProviderPage() {
   const [error, setError] = useState<ApiError | null>(null);
   useEffect(() => { api(`/api/providers/${id}`).then(setP).catch(setError); }, [id]);
   if (error) return <ErrorBox error={error} />;
-  if (!p) return <p className="text-muted">Loading…</p>;
+  if (!p) return <p className="text-muted-foreground">Loading…</p>;
   const h = p.history;
   const stats: [string, number][] = [
     ["Paid orders", h.total_funded_jobs],
@@ -33,20 +33,20 @@ function ProviderPage() {
         <Avatar name={p.provider.display_name} size={64} />
         <div>
           <h1 className="text-3xl font-bold tracking-tight">{p.provider.display_name}</h1>
-          <p className="text-muted">{p.provider.description}</p>
+          <p className="text-muted-foreground">{p.provider.description}</p>
         </div>
       </div>
-      <Section title="Order history" aside={<span className="text-xs text-muted">counted from completion records</span>}>
+      <Section title="Order history" aside={<span className="text-xs text-muted-foreground">counted from completion records</span>}>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {stats.map(([k, n]) => (
-            <div key={k} className="rounded-lg bg-bg p-4"><div className="text-2xl font-bold">{n}</div><div className="text-xs text-muted">{k}</div></div>
+            <div key={k} className="rounded-lg bg-white/[0.03] p-4"><div className="text-2xl font-bold">{n}</div><div className="text-xs text-muted-foreground">{k}</div></div>
           ))}
         </div>
-        <p className="text-xs text-muted mt-3">Each number counts recorded outcomes. Orders paid because a review window ended are counted separately from approvals. This is a record, not a rating.</p>
+        <p className="text-xs text-muted-foreground mt-3">Each number counts recorded outcomes. Orders paid because a review window ended are counted separately from approvals. This is a record, not a rating.</p>
         {h.records.length > 0 && (
-          <ul className="mt-4 divide-y divide-line text-sm">
+          <ul className="mt-4 divide-y divide-border text-sm">
             {h.records.map((r: any) => (
-              <li key={r.id} className="py-2 flex justify-between gap-2"><Link className="underline" href={`/records/${r.id}`}>{OUTCOME_LABEL[r.outcome] ?? r.outcome}</Link><span className="text-muted">{new Date(r.completed_at).toLocaleDateString()}</span></li>
+              <li key={r.id} className="py-2 flex justify-between gap-2"><Link className="underline" href={`/records/${r.id}`}>{OUTCOME_LABEL[r.outcome] ?? r.outcome}</Link><span className="text-muted-foreground">{new Date(r.completed_at).toLocaleDateString()}</span></li>
             ))}
           </ul>
         )}

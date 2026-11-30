@@ -3,7 +3,6 @@
  * Requires a local Postgres (DATABASE_URL, default bazaar_test). Simulation network only.
  */
 import { describe, it, expect, beforeAll } from "vitest";
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || "postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test";
 import * as B from "../src/server/bazaar";
 import { sql } from "../src/server/db";
 import { CSV_CLEANING_SPEC } from "../src/lib/demoServices";
