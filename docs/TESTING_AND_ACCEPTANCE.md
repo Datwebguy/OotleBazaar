@@ -23,11 +23,12 @@ Every result below says what kind of environment it ran in. Nothing here is a ma
 - **Browser, fake wallet:** a live order page was driven with an injected `window.tari`; the wallet received the 3 funding instructions and the app refused the fake transaction because the real indexer had no record of it.
 - **Sign-in:** the wallet signature check (valid, wrong message, wrong address, wrong site, wrong or reused or expired challenge, malformed and non-canonical signatures), the signed session cookie, and the full database flow. The signer in these tests is a stand-in that follows the same scheme. As a cross-check, its signatures were also accepted, and a wrong-challenge signature rejected, by the reference dApp's own verifier running in a browser (universe.tari.mw/paylink). This has **not** been run with a real wallet.
 - **Practice isolation:** each practice session sees only its own listings, has its own clock, cannot link a real wallet, and cannot hire or be hired by real accounts; the public marketplace never shows practice data; legacy seeded data is purged once.
+- **Real network:** `tests/esmeralda.network.test.ts` (run with `RUN_NETWORK_TESTS=1`) verifies the three real Esmeralda transactions of the recorded run against the public indexer and rejects them for a different agreement.
 - **Application lifecycle:** publish, immutable versions, hire, fund, deliver, revise, approve, timeout, refund, completion records, provider history, agent scopes and spending limits.
 
 ## Not yet covered
 
-- Any run against the Esmeralda testnet. No transaction has been submitted.
+- A real order placed through the web application with a Sapient wallet. (The contract itself was run on Esmeralda; see docs/ESMERALDA_DEPLOYMENT.md.)
 - Wallet sign-in and signing with a real Sapient wallet.
 - Reading the new agreement's address from a real wallet reply.
 

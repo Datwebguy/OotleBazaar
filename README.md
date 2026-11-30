@@ -103,7 +103,7 @@ Practice mode runs the contract's rules on a TypeScript copy that is tested agai
 
 ### Place real orders with a Tari wallet
 
-Real orders use the Esmeralda test network and the [Sapient](https://sapient.tari.mw) wallet. They require the agreement contract to be published on that network (see [Project status](#project-status)).
+Real orders use the Esmeralda test network and the [Sapient](https://sapient.tari.mw) wallet. The agreement contract is published on that network (see [Project status](#project-status) and [`docs/ESMERALDA_DEPLOYMENT.md`](docs/ESMERALDA_DEPLOYMENT.md)).
 
 1. Choose **Sign in with Sapient wallet**. The wallet shows a plain-text message and signs it to prove you control the address. No transaction is sent and no funds move. The signature is verified on the server against the key encoded in your address.
 2. In **Profile and payout wallet**, your wallet account is saved so you can take part in orders.
@@ -210,6 +210,7 @@ Each state change emits an event carrying the agreement hash, so an indexer, an 
 | What | Command | What it covers |
 |---|---|---|
 | Contract | `cd contracts/job_agreement && cargo test` | 28 tests on the real Ootle engine: every state transition, unauthorized callers, duplicate funding and settlement, wrong amounts and assets, the exact deadline epoch on both sides, one revision only, vault balance after every outcome |
+| Network check | `cd web && RUN_NETWORK_TESTS=1 npx vitest run tests/esmeralda.network.test.ts` | Verifies the real Esmeralda transactions against the live public indexer |
 | Application | `cd web && npx vitest run` | 66 unit and integration tests against PostgreSQL: hashing, validation, contract parity, transaction verification, wallet sign-in, signed sessions, practice isolation, the full order lifecycle on both the practice ledger and a stubbed network |
 | HTTP | `web/scripts/smoke.sh` | Forged cookies and forged sign-ins refused, agent limits, OpenAPI |
 | Browser | `node web/scripts/e2e.mjs` | The whole journey in a real browser, including isolation from another visitor and the phone layout |
@@ -239,7 +240,7 @@ The schema is created on first request. To run the tests, create a `bazaar_test`
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection (required) |
 | `SESSION_SECRET` | 32 or more characters used to sign session cookies. If unset, a key is derived from `DATABASE_URL` |
-| `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` | Published `JobAgreement` template on Esmeralda. Enables real orders |
+| `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` | Published `JobAgreement` template on Esmeralda. Enables real orders. The deployed value is the address above |
 | `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` | Payment resource; defaults to the native TARI resource |
 | `ESME_INDEXER_URL` | Override for the indexer used to verify transactions |
 | `NEXT_PUBLIC_ESME_EPOCH_SECONDS` | Epoch length used to estimate times; default 3420 (about 57 minutes, measured) |
@@ -266,10 +267,10 @@ Amounts are strings of integer base units. All identifiers are opaque. The full 
 | Marketplace, API, MCP endpoint | Complete | 66 passing tests, smoke test and browser journey, run against the live site |
 | Practice mode | Complete | Isolated per visitor, each with its own clock; parity-tested against the contract |
 | Wallet sign-in | Implemented | Signature check follows the wallet reference implementation and was cross-checked against its own verifier in a browser. Awaiting a run with a real wallet |
-| Wallet checkout and live-network recording | Implemented | Instruction encodings match the official SDK's output; the full order lifecycle is tested against a stubbed indexer. Awaiting a run against a funded network |
-| Esmeralda deployment | In progress | The contract is built and tested. It is not yet published to the test network, so real orders are not yet open. This section is updated with the template address and transaction ids when it is |
+| Wallet checkout and live-network recording | Implemented | Instruction encodings match the official SDK's output. The server's verifier accepts the three real Esmeralda transactions above and rejects them for a different agreement; the full order lifecycle is also tested against a stubbed indexer. A real order through the application with a Sapient wallet has not yet been run |
+| Esmeralda deployment | Published and exercised | The contract is published (`template_19518fb4c7a4ebfbb8f0a6cd6c0f84d86a41459d99bbddf5b4399871526967d3`) and one full order, funded, delivered and approved, ran on the network with each party signing with its own key. Transaction ids are in [`docs/ESMERALDA_DEPLOYMENT.md`](docs/ESMERALDA_DEPLOYMENT.md). That run used the wallet daemon directly, not the web application |
 
-The interface says plainly what each mode is: practice mode is labelled throughout, and the status bar shows whether real orders are open.
+The interface says plainly what each mode is: practice mode is labelled throughout, and the status bar shows that real orders are open on the test network.
 
 ## Repository map and documentation
 
@@ -294,6 +295,7 @@ docs/                      Product and engineering documentation
 | [`docs/AGENT_INTERFACE.md`](docs/AGENT_INTERFACE.md) | Agent tools, scopes and limits |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design |
 | [`docs/SECURITY_AND_PRIVACY.md`](docs/SECURITY_AND_PRIVACY.md) | Threats and privacy statements |
+| [`docs/ESMERALDA_DEPLOYMENT.md`](docs/ESMERALDA_DEPLOYMENT.md) | The published template, the recorded on-network order and its transaction ids |
 | [`docs/TESTING_AND_ACCEPTANCE.md`](docs/TESTING_AND_ACCEPTANCE.md) | Test strategy and what each result covers |
 | [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md) | Decisions made and their reasons |
 | [`docs/SOURCES.md`](docs/SOURCES.md) | Technical sources |
