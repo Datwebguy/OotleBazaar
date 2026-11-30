@@ -9,4 +9,4 @@ Every service is a clear, versioned specification: what you provide, what you ge
 Try it: https://ootlebazaar.vercel.app
 Code (MIT): https://github.com/Datwebguy/OotleBazaar
 
-Checkout is in preview mode for now (no real funds) while the tested contract awaits publication on Tari Ootle.
+You can try the whole flow in practice mode with no wallet or sign-up. Nothing in practice mode is real: it runs on a copy of the contract rules and moves no funds. Real orders use the Esmeralda test network and a Tari wallet.
