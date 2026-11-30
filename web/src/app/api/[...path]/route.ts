@@ -68,12 +68,17 @@ const routes: [string, string, Handler][] = [
     return B.createJob(needUser(c), c.body?.prepared, c.body?.inputs ?? {}, c.agent ? "agent" : "api");
   }],
   ["POST", "jobs/:id/transactions", async (c) => {
-    scope(c, "jobs:approve");
+    const action = String(c.body?.action ?? "");
+    if (action === "submit_delivery" || action === "claim_review_timeout") needHuman(c);
+    scope(c, action === "request_revision" ? "jobs:revise" : "jobs:approve");
     return B.recordLiveTransaction(needUser(c), c.params[1], c.body ?? {});
   }],
   ["POST", "jobs/:id/wallet-request", async (c) => {
-    scope(c, "jobs:approve");
-    return B.walletRequest(needUser(c), c.params[1], String(c.body?.action ?? ""));
+    const action = String(c.body?.action ?? "");
+    // Delivering is a browser-only action, like on the practice ledger; agents may only approve or revise within their scopes.
+    if (action === "submit_delivery" || action === "claim_review_timeout") needHuman(c);
+    scope(c, action === "request_revision" ? "jobs:revise" : "jobs:approve");
+    return B.walletRequest(needUser(c), c.params[1], c.body ?? {});
   }],
   ["GET", "jobs", async (c) => {
     scope(c, "jobs:read");

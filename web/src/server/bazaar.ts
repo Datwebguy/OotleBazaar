@@ -13,7 +13,7 @@ import { validateSpec, ServiceSpec, validateInputs } from "@/lib/spec";
 import { getNetwork, NETWORKS } from "@/lib/network";
 import { prepareAgreement, PartyRef, hashInputs } from "@/lib/agreement";
 import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus } from "@/lib/sim/jobAgreementSim";
-import { buildFundInstructions, buildMethodInstructions, type Instruction } from "@/lib/walletRequest";
+import { buildFundInstructions, buildMethodInstructions, type Instruction, type LiveMethod } from "@/lib/walletRequest";
 import { decodeOotleAddress } from "@/lib/ootleAddress";
 import { verifyTransaction } from "@/lib/chainVerify";
 import { buildSignInMessage, parseSignInMessage, verifySignIn } from "@/lib/walletAuth";
@@ -528,9 +528,13 @@ const WALLET_MAX_FEE = "3000000";
  * The instructions a party's wallet should sign for one action on a live-network job. Same permission and state
  * checks as recording; nothing is signed or sent here and no keys are involved.
  */
-export async function walletRequest(actorId: string, jobId: string, action: string) {
+type LiveBody = { action?: string; description?: string; outputs?: { output_name: string; file_id: string }[]; reason?: string; unmet_criteria?: string[] };
+
+export async function walletRequest(actorId: string, jobId: string, body: LiveBody | string) {
+  const req: LiveBody = typeof body === "string" ? { action: body } : body ?? {};
+  const action = String(req.action ?? "");
   const a = LIVE_ACTIONS[action];
-  if (!a || !["fund", "approve", "claim_review_timeout", "claim_refund"].includes(action)) throw new AppError("INVALID_INPUT", "action must be fund, approve, claim_review_timeout or claim_refund", 422);
+  if (!a) throw new AppError("INVALID_INPUT", `action must be one of ${Object.keys(LIVE_ACTIONS).join(", ")}`, 422);
   const [j] = await sql`select j.*, a.agreement_json from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
   if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
   if (j.buyer_id !== actorId && j.provider_id !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", "Not a party to this job", 403);
@@ -540,6 +544,7 @@ export async function walletRequest(actorId: string, jobId: string, action: stri
   const net = getNetwork(j.network);
   const t = j.agreement_json as { buyer: PartyRef; provider: PartyRef; price: { amount: string }; service: { spec_hash: string }; windows: { delivery_window_epochs: number; review_window_epochs: number; revision_window_epochs: number } };
   let instructions: Instruction[];
+  let commitment: string | undefined;
   try {
     if (action === "fund") {
       if (!net.templateAddress) throw new AppError("NETWORK_UNAVAILABLE", `The agreement contract is not published on ${net.label} yet`, 503);
@@ -553,21 +558,31 @@ export async function walletRequest(actorId: string, jobId: string, action: stri
       });
     } else {
       if (!j.contract_component_address) throw new AppError("INVALID_STATE", "This job has no recorded contract yet", 409);
-      const [{ n }] = await sql`select count(*)::int as n from job_events where job_id = ${jobId} and event_type = 'DeliverySubmitted'`;
-      instructions = buildMethodInstructions(j.contract_component_address, action as "approve" | "claim_review_timeout" | "claim_refund", n);
+      if (action === "submit_delivery") {
+        const d = await buildDelivery(actorId, jobId, req);
+        instructions = buildMethodInstructions(j.contract_component_address, "submit_delivery", d.commitment);
+        commitment = d.commitment;
+      } else if (action === "request_revision") {
+        const r = await buildRevision(actorId, jobId, req);
+        instructions = buildMethodInstructions(j.contract_component_address, "request_revision", r.reasonHash);
+        commitment = r.reasonHash;
+      } else {
+        const [{ n }] = await sql`select count(*)::int as n from job_deliveries where job_id = ${jobId}`;
+        instructions = buildMethodInstructions(j.contract_component_address, action as LiveMethod, n);
+      }
     }
   } catch (e) {
     if (e instanceof AppError) throw e;
     throw new AppError("INVALID_INPUT", (e as Error).message, 422);
   }
-  return { network: j.network, action, instructions, max_fee: WALLET_MAX_FEE, expected_event: `JobAgreement.${a.topic}` };
+  return { network: j.network, action, instructions, max_fee: WALLET_MAX_FEE, expected_event: `JobAgreement.${a.topic}`, ...(commitment ? { commitment } : {}) };
 }
 
 /**
  * Live networks: a job changes state only after the indexer confirms the transaction committed and that it
  * emitted the expected JobAgreement event for this exact agreement hash. The client's word is never enough.
  */
-export async function recordLiveTransaction(actorId: string, jobId: string, body: { action?: string; transaction_id?: string; component_address?: string }) {
+export async function recordLiveTransaction(actorId: string, jobId: string, body: LiveBody & { transaction_id?: string; component_address?: string }) {
   const a = LIVE_ACTIONS[String(body?.action)];
   if (!a) throw new AppError("INVALID_INPUT", `action must be one of ${Object.keys(LIVE_ACTIONS).join(", ")}`, 422);
   const txId = String(body?.transaction_id ?? "").toLowerCase();
@@ -583,9 +598,15 @@ export async function recordLiveTransaction(actorId: string, jobId: string, body
   if (a.to === "funded" && !/^component_[0-9a-f]{64}$/.test(String(body.component_address ?? ""))) throw new AppError("INVALID_INPUT", "component_address of the new agreement is required to record funding", 422);
   const [dup] = await sql`select job_id from chain_transactions where network = ${j.network} and transaction_id = ${txId}`;
   if (dup) throw new AppError("DUPLICATE_TRANSACTION", "This transaction has already been recorded", 409);
+  // For deliveries and revisions the server computes the commitment itself, so the chain must have recorded exactly that.
+  let delivery: Awaited<ReturnType<typeof buildDelivery>> | undefined;
+  let revision: Awaited<ReturnType<typeof buildRevision>> | undefined;
+  const expectFields: Record<string, string> = {};
+  if (body.action === "submit_delivery") { delivery = await buildDelivery(actorId, jobId, body); expectFields.delivery_hash = delivery.commitment; expectFields.delivery_number = String(delivery.deliveryNumber); }
+  if (body.action === "request_revision") { revision = await buildRevision(actorId, jobId, body); expectFields.reason_hash = revision.reasonHash; }
   let v;
   try {
-    v = await verifyTransaction({ indexerUrl, transactionId: txId, expectedTopic: a.topic, agreementHash: j.agreement_hash });
+    v = await verifyTransaction({ indexerUrl, transactionId: txId, expectedTopic: a.topic, agreementHash: j.agreement_hash, expectFields });
   } catch (e) {
     throw new AppError("NETWORK_UNAVAILABLE", `Could not reach the indexer: ${(e as Error).message}`, 503);
   }
@@ -601,6 +622,9 @@ export async function recordLiveTransaction(actorId: string, jobId: string, body
     await q`insert into job_events (job_id, event_type, actor_id, previous_status, new_status, epoch, transaction_id, event_data)
       values (${jobId}, ${a.topic}, ${actorId}, ${j.status}, ${a.to}, ${epoch}, ${txId}, ${q.json({ verified: "indexer" } as never)})`;
     if (a.to === "funded") await q`update job_agreements set funded_epoch = ${epoch} where job_id = ${jobId}`;
+    if (delivery) await storeDelivery(q as unknown as typeof sql, jobId, actorId, delivery, epoch, Number(v.event!.payload.review_deadline ?? 0));
+    if (revision) await q`insert into revision_requests (id, job_id, delivery_number, reason, unmet_criteria, reason_hash, requested_epoch, revision_deadline_epoch)
+      values (${newId("rev")}, ${jobId}, ${revision.latest}, ${revision.reason}, ${q.json(revision.unmet)}, ${revision.reasonHash}, ${epoch}, ${Number(v.event!.payload.revision_deadline ?? 0)})`;
     if (["released", "timeout_settled", "refunded"].includes(a.to)) {
       const [{ n }] = await q`select count(*)::int as n from job_events where job_id = ${jobId} and event_type = 'RevisionRequested'`;
       const state = { state: a.to === "released" ? "Released" : a.to === "timeout_settled" ? "TimeoutSettled" : "Refunded", revisions_used: n } as SimAgreement;
@@ -622,12 +646,8 @@ async function writeCompletionRecord(q: typeof sql, j: Record<string, any>, s: S
       ${outcome}, ${tx}, ${j.contract_component_address}, ${epoch})`;
 }
 
-export async function submitDelivery(
-  providerId: string,
-  jobId: string,
-  body: { description: string; outputs: { output_name: string; file_id: string }[] },
-  actorKind = "user",
-) {
+/** Validates a delivery's files and computes its evidence commitment. Used by both the practice ledger and live orders. */
+async function buildDelivery(providerId: string, jobId: string, body: { description?: string; outputs?: { output_name: string; file_id: string }[] }) {
   if (!body?.description || body.description.length > 4000) throw new AppError("INVALID_INPUT", "description is required (max 4000 chars)");
   if (!Array.isArray(body.outputs) || !body.outputs.length) throw new AppError("INVALID_INPUT", "At least one output file is required");
   const [j] = await sql`select provider_id, service_version_id from jobs where id = ${jobId}`;
@@ -646,17 +666,44 @@ export async function submitDelivery(
   const deliveryNumber = n + 1;
   const evidence = files.map((f) => ({ output_name: f.output_name, sha256: f.file.sha256, size_bytes: f.file.size_bytes, media_type: f.file.media_type }));
   const commitment = hashDocument({ schema: "ootle-bazaar/delivery-evidence/v1", job_id: jobId, delivery_number: deliveryNumber, evidence }).hash;
+  return { files, deliveryNumber, commitment, description: body.description };
+}
 
-  return runContractCall(jobId, providerId, { method: "submit_delivery", delivery_hash: commitment }, async (q, { epoch, next }) => {
-    const deliveryId = newId("dlv");
-    await q`insert into job_deliveries (id, job_id, provider_id, delivery_number, description, evidence_commitment, submitted_epoch, review_deadline_epoch)
-      values (${deliveryId}, ${jobId}, ${providerId}, ${deliveryNumber}, ${body.description}, ${commitment}, ${epoch}, ${next.review_deadline})`;
-    for (const f of files) {
-      await q`insert into job_evidence (id, delivery_id, evidence_type, output_name, file_id, storage_reference, content_hash, hash_algorithm, metadata_json)
-        values (${newId("evd")}, ${deliveryId}, 'file_sha256', ${f.output_name}, ${f.file.id}, ${"/api/files/" + f.file.id}, ${f.file.sha256}, 'SHA-256',
-          ${q.json({ file_name: f.file.file_name, media_type: f.file.media_type, size_bytes: f.file.size_bytes })})`;
-    }
+async function storeDelivery(q: typeof sql, jobId: string, providerId: string, d: Awaited<ReturnType<typeof buildDelivery>>, submittedEpoch: number, reviewDeadline: number) {
+  const deliveryId = newId("dlv");
+  await q`insert into job_deliveries (id, job_id, provider_id, delivery_number, description, evidence_commitment, submitted_epoch, review_deadline_epoch)
+    values (${deliveryId}, ${jobId}, ${providerId}, ${d.deliveryNumber}, ${d.description}, ${d.commitment}, ${submittedEpoch}, ${reviewDeadline})`;
+  for (const f of d.files) {
+    await q`insert into job_evidence (id, delivery_id, evidence_type, output_name, file_id, storage_reference, content_hash, hash_algorithm, metadata_json)
+      values (${newId("evd")}, ${deliveryId}, 'file_sha256', ${f.output_name}, ${f.file.id}, ${"/api/files/" + f.file.id}, ${f.file.sha256}, 'SHA-256',
+        ${q.json({ file_name: f.file.file_name, media_type: f.file.media_type, size_bytes: f.file.size_bytes })})`;
+  }
+}
+
+export async function submitDelivery(
+  providerId: string,
+  jobId: string,
+  body: { description: string; outputs: { output_name: string; file_id: string }[] },
+  actorKind = "user",
+) {
+  const d = await buildDelivery(providerId, jobId, body);
+  return runContractCall(jobId, providerId, { method: "submit_delivery", delivery_hash: d.commitment }, async (q, { epoch, next }) => {
+    await storeDelivery(q, jobId, providerId, d, epoch, next.review_deadline);
   }, actorKind);
+}
+/** Validates a revision request against the service's checklist and returns its reason hash. */
+async function buildRevision(buyerId: string, jobId: string, body: { reason?: string; unmet_criteria?: string[] }) {
+  if (!body?.reason || body.reason.length > 4000) throw new AppError("INVALID_INPUT", "reason is required (max 4000 chars)");
+  const [j] = await sql`select j.buyer_id, a.max_revisions, (select count(*)::int from revision_requests r where r.job_id = j.id) as used,
+      (select max(delivery_number) from job_deliveries d where d.job_id = j.id) as latest, v.specification_json
+    from jobs j join job_agreements a on a.job_id = j.id join service_spec_versions v on v.id = j.service_version_id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.buyer_id !== buyerId) throw new AppError("UNAUTHORIZED_OPERATION", "Only the buyer can request a revision", 403);
+  if (j.used >= j.max_revisions) throw new AppError("REVISION_LIMIT", "No revisions remaining", 409);
+  const ids = new Set((j.specification_json as ServiceSpec).acceptance_criteria.map((c) => c.criterion_id));
+  const unmet = (body.unmet_criteria ?? []).filter((c) => ids.has(c));
+  if (!unmet.length) throw new AppError("INVALID_INPUT", "Name at least one unmet acceptance criterion");
+  return { reason: body.reason, unmet, latest: j.latest as number, reasonHash: hashDocument({ reason: body.reason, unmet_criteria: unmet }).hash };
 }
 
 export async function requestRevision(buyerId: string, jobId: string, body: { reason: string; unmet_criteria: string[] }, actorKind = "user") {

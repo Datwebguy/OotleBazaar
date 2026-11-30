@@ -89,15 +89,18 @@ export function buildFundInstructions(i: FundInput): Instruction[] {
   ];
 }
 
-export type LiveMethod = "approve" | "claim_review_timeout" | "claim_refund";
+export type LiveMethod = "approve" | "claim_review_timeout" | "claim_refund" | "submit_delivery" | "request_revision";
 
-/** Settlement calls on an existing agreement. The contract's own access rules decide who may call them. */
-export function buildMethodInstructions(component: string, method: LiveMethod, deliveryNumber?: number): Instruction[] {
+/** Calls on an existing agreement. The contract's own access rules decide who may call them. */
+export function buildMethodInstructions(component: string, method: LiveMethod, arg?: number | string): Instruction[] {
   if (!/^component_[0-9a-f]{64}$/.test(component)) throw new Error("component must be component_<64 hex>");
   let args: Arg[] = [];
   if (method === "approve") {
-    if (!Number.isInteger(deliveryNumber) || (deliveryNumber as number) < 1) throw new Error("approve needs the delivery number being approved");
-    args = [uintLiteral(deliveryNumber as number)];
+    if (!Number.isInteger(arg) || (arg as number) < 1) throw new Error("approve needs the delivery number being approved");
+    args = [uintLiteral(arg as number)];
+  } else if (method === "submit_delivery" || method === "request_revision") {
+    if (typeof arg !== "string") throw new Error(`${method} needs a 32-byte hash`);
+    args = [hashLiteral(arg)];
   }
   return [{ CallMethod: { call: { Address: component }, method, args } }];
 }

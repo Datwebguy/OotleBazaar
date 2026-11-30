@@ -324,6 +324,71 @@ describe("live-network (esmeralda) job with wallet requests and verified recordi
     const r = await B.walletRequest(RP, jobId, "claim_review_timeout").catch((e) => e);
     expect(r.code).toBe("INVALID_STATE"); // nothing delivered yet
   });
+
+  // event with several payload fields (values are raw CBOR, as the contract's metadata! produces)
+  const rawText = (v: string) => { const t = txt(v); return Buffer.concat([head(0x40, t.length), t]); };
+  const rawUint = (n: number) => { const u = head(0x00, n); return Buffer.concat([head(0x40, u.length), u]); };
+  const multiEvent = (topic: string, fields: Record<string, string | number>) => {
+    const entries = Object.entries(fields).flatMap(([k, v]) => [txt(k), typeof v === "number" ? rawUint(v) : rawText(v)]);
+    const map = Buffer.concat([Buffer.from([0xd9, 0x01, 0x00, 0xa0 + Object.keys(fields).length]), ...entries]);
+    return Buffer.concat([Buffer.from([0x84, 0xf6, 0x58, 0x20]), Buffer.alloc(32, 7), txt(topic), map]).toString("base64");
+  };
+  const stubEvent = (txId: string, topic: string, fields: Record<string, string | number>) => {
+    globalThis.fetch = (async (u: string) => new Response(JSON.stringify(String(u).includes("/result")
+      ? { result: { Finalized: { final_decision: "Commit" } } } : { events: [[txId, multiEvent(topic, fields)]] }), { status: 200 })) as typeof fetch;
+  };
+  const TXD = "d1".repeat(32), TXR = "d2".repeat(32), TXD2 = "d3".repeat(32), TXA = "d4".repeat(32);
+  let delivery1: { description: string; outputs: { output_name: string; file_id: string }[] };
+
+  it("delivers from a wallet only when the chain recorded the hash computed from the uploaded files", async () => {
+    const out = await B.storeFile(RP, "clean.csv", "text/csv", csv("id\n1\n"));
+    const rep = await B.storeFile(RP, "report.md", "text/markdown", csv("Row 1 trimmed."));
+    delivery1 = { description: "Cleaned file and change report", outputs: [{ output_name: "normalized_csv", file_id: out.id }, { output_name: "change_report", file_id: rep.id }] };
+    const r = await B.walletRequest(RP, jobId, { action: "submit_delivery", ...delivery1 }) as { commitment: string; instructions: any[] };
+    expect((r.instructions[0] as any).CallMethod.method).toBe("submit_delivery");
+    expect((r.instructions[0] as any).CallMethod.args[0].Literal).toBe("5820" + r.commitment);
+    await expectErr(B.walletRequest(RB, jobId, { action: "submit_delivery", ...delivery1 }), "UNAUTHORIZED_OPERATION"); // buyer cannot deliver
+    // the chain recorded some other hash: refused, nothing stored
+    stubEvent(TXD, "JobAgreement.DeliverySubmitted", { agreement_hash: agreementHash, delivery_number: 1, delivery_hash: "ee".repeat(32), submitted_epoch: 110, review_deadline: 160 });
+    await expectErr(B.recordLiveTransaction(RP, jobId, { action: "submit_delivery", transaction_id: TXD, ...delivery1 }), "TRANSACTION_NOT_VERIFIED");
+    expect((await sql`select 1 from job_deliveries where job_id = ${jobId}`).length).toBe(0);
+    // matching hash: recorded with the chain's own epochs
+    stubEvent(TXD, "JobAgreement.DeliverySubmitted", { agreement_hash: agreementHash, delivery_number: 1, delivery_hash: r.commitment, submitted_epoch: 110, review_deadline: 160 });
+    const j = await B.recordLiveTransaction(RP, jobId, { action: "submit_delivery", transaction_id: TXD, ...delivery1 }) as { status: string };
+    expect(j.status).toBe("delivered");
+    const [d] = await sql`select evidence_commitment, submitted_epoch, review_deadline_epoch from job_deliveries where job_id = ${jobId}`;
+    expect(d).toMatchObject({ evidence_commitment: r.commitment, submitted_epoch: "110", review_deadline_epoch: "160" });
+    expect((await sql`select 1 from job_evidence`).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("records one revision, then a second delivery, then approval, and issues a record that matches the chain", async () => {
+    const criterion = CSV_CLEANING_SPEC.acceptance_criteria[0].criterion_id;
+    const rev = { reason: "Dates are not ISO formatted", unmet_criteria: [criterion] };
+    await expectErr(B.walletRequest(RB, jobId, { action: "request_revision", reason: "x", unmet_criteria: ["nope"] }), "INVALID_INPUT");
+    const rr = await B.walletRequest(RB, jobId, { action: "request_revision", ...rev }) as { commitment: string };
+    stubEvent(TXR, "JobAgreement.RevisionRequested", { agreement_hash: agreementHash, delivery_number: 1, reason_hash: rr.commitment, requested_epoch: 130, revision_deadline: 220 });
+    expect(((await B.recordLiveTransaction(RB, jobId, { action: "request_revision", transaction_id: TXR, ...rev })) as { status: string }).status).toBe("revision_requested");
+    expect((await sql`select reason_hash from revision_requests where job_id = ${jobId}`)[0].reason_hash).toBe(rr.commitment);
+    // second revision is refused by the app as well as the contract
+    await expectErr(B.walletRequest(RB, jobId, { action: "request_revision", ...rev }), "INVALID_STATE");
+
+    const out2 = await B.storeFile(RP, "clean2.csv", "text/csv", csv("id\n1\n"));
+    const rep2 = await B.storeFile(RP, "report2.md", "text/markdown", csv("Dates fixed."));
+    const d2 = { description: "Revised", outputs: [{ output_name: "normalized_csv", file_id: out2.id }, { output_name: "change_report", file_id: rep2.id }] };
+    const q2 = await B.walletRequest(RP, jobId, { action: "submit_delivery", ...d2 }) as { commitment: string };
+    stubEvent(TXD2, "JobAgreement.DeliverySubmitted", { agreement_hash: agreementHash, delivery_number: 2, delivery_hash: q2.commitment, submitted_epoch: 150, review_deadline: 200 });
+    expect(((await B.recordLiveTransaction(RP, jobId, { action: "submit_delivery", transaction_id: TXD2, ...d2 })) as { status: string }).status).toBe("delivered");
+
+    const ap = await B.walletRequest(RB, jobId, { action: "approve" }) as { instructions: any[] };
+    expect((ap.instructions[0] as any).CallMethod.args[0].Literal).toBe("02"); // approves delivery number 2
+    stubEvent(TXA, "JobAgreement.AgreementReleased", { agreement_hash: agreementHash, delivery_number: 2, delivery_hash: q2.commitment, settled_epoch: 170 });
+    const done = await B.recordLiveTransaction(RB, jobId, { action: "approve", transaction_id: TXA }) as { status: string };
+    expect(done.status).toBe("released");
+    const [c] = await sql`select outcome, settlement_transaction_id, completed_epoch, evidence_hash, agreement_hash from completion_records where job_id = ${jobId}`;
+    expect(c).toMatchObject({ outcome: "approved_after_revision", settlement_transaction_id: TXA, completed_epoch: "170", evidence_hash: q2.commitment, agreement_hash: agreementHash });
+    // a settled order takes no further actions
+    await expectErr(B.walletRequest(RB, jobId, { action: "claim_refund" }), "INVALID_STATE");
+  });
 });
 
 describe("retireService", () => {

@@ -205,11 +205,11 @@ Returns factual statistics and relevant completion record references.
 
 On a live network (for example Esmeralda) the app never signs or submits for anyone.
 
-`POST /api/jobs/{job_id}/wallet-request` with `{ "action": "fund" | "approve" | "claim_review_timeout" | "claim_refund" }` returns `{ network, action, instructions, max_fee, expected_event }`. `instructions` is the list the party's wallet signs. The caller must be the right party and the job must be in a state that allows the action.
+`POST /api/jobs/{job_id}/wallet-request` with `{ "action": "fund" | "submit_delivery" | "request_revision" | "approve" | "claim_review_timeout" | "claim_refund" }` returns `{ network, action, instructions, max_fee, expected_event, commitment? }`. `submit_delivery` also takes `description` and `outputs` (the uploaded files); `request_revision` takes `reason` and `unmet_criteria`. The server computes the delivery or reason hash itself and puts it in the instructions. `instructions` is the list the party's wallet signs. The caller must be the right party and the job must be in a state that allows the action.
 
-`POST /api/jobs/{job_id}/transactions` with `{ "action", "transaction_id", "component_address"? }` records the outcome. The service asks the network's indexer whether the transaction committed and emitted the expected event for this job's exact agreement hash; only then does the job change state. `component_address` is required for `fund`. A transaction id can be recorded once. Errors: `TRANSACTION_NOT_VERIFIED`, `DUPLICATE_TRANSACTION`, `INVALID_STATE`, `NETWORK_UNAVAILABLE`.
+`POST /api/jobs/{job_id}/transactions` with `{ "action", "transaction_id", "component_address"? }` records the outcome. The service asks the network's indexer whether the transaction committed and emitted the expected event for this job's exact agreement hash; only then does the job change state. `component_address` is required for `fund`. For `submit_delivery` and `request_revision` send the same body again; the server recomputes the hash from your files and requires the chain's event to carry exactly that hash, so a delivery the chain recorded differently is refused. A transaction id can be recorded once. Errors: `TRANSACTION_NOT_VERIFIED`, `DUPLICATE_TRANSACTION`, `INVALID_STATE`, `NETWORK_UNAVAILABLE`.
 
-Both need the `jobs:approve` scope for agent keys. Delivery and revision requests are not yet available through these operations.
+Agent keys need `jobs:approve` (or `jobs:revise` for revision requests). Delivering and claiming payment after the review window are browser-only.
 
 ## Transaction handling
 

@@ -9,9 +9,9 @@ const bytesItem = (b: Buffer) => Buffer.concat([head(0x40, b.length), b]);
 const map = (...kv: Buffer[]) => Buffer.concat([Buffer.from([0xa0 + kv.length / 2]), ...kv]);
 const arr = (...i: Buffer[]) => Buffer.concat([Buffer.from([0x80 + i.length]), ...i]);
 const TX = "ab".repeat(32), HASH = "cd".repeat(32);
-const event = (topic: string, hash: string) =>
+const event = (topic: string, hash: string, extra: [string, Buffer][] = []) =>
   arr(Buffer.from([0xf6]), bytesItem(Buffer.alloc(3, 1)), txt(topic),
-    Buffer.concat([Buffer.from([0xd9, 0x01, 0x00]), map(txt("agreement_hash"), bytesItem(txt(hash)))])).toString("base64");
+    Buffer.concat([Buffer.from([0xd9, 0x01, 0x00]), map(txt("agreement_hash"), bytesItem(txt(hash)), ...extra.flatMap(([k, v]) => [txt(k), v]))])).toString("base64");
 const ok = { result: { Finalized: { final_decision: "Commit" } } };
 
 describe("cbor", () => {
@@ -34,6 +34,13 @@ describe("verifyTransaction", () => {
   it("accepts a committed tx with the matching event", async () => {
     const v = await verifyTransaction({ ...base, fetcher: mk(ok, { events: [[TX, event("JobAgreement.AgreementFunded", HASH)]] }) });
     expect(v.verified).toBe(true);
+  });
+  it("checks extra expected fields, such as a delivery hash and number", async () => {
+    const ev = event("JobAgreement.AgreementFunded", HASH, [["delivery_hash", bytesItem(txt("aa".repeat(32)))], ["delivery_number", bytesItem(Buffer.from([0x01]))]]);
+    const f = mk(ok, { events: [[TX, ev]] });
+    expect((await verifyTransaction({ ...base, expectFields: { delivery_hash: "aa".repeat(32), delivery_number: "1" }, fetcher: f })).verified).toBe(true);
+    const bad = await verifyTransaction({ ...base, expectFields: { delivery_hash: "bb".repeat(32) }, fetcher: f });
+    expect(bad).toMatchObject({ verified: false, reason: expect.stringContaining("different delivery hash") });
   });
   it("treats an unknown transaction as not verified, not as an error", async () => {
     const v = await verifyTransaction({ ...base, fetcher: async () => null });

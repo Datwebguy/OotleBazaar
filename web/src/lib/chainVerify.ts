@@ -41,6 +41,8 @@ export async function verifyTransaction(opts: {
   transactionId: string;
   expectedTopic: string;
   agreementHash: string;
+  /** Further payload fields the event must carry exactly (for example the delivery hash we computed ourselves). */
+  expectFields?: Record<string, string>;
   fetcher?: Fetcher;
 }): Promise<Verification> {
   const get: Fetcher = opts.fetcher ?? (async (u) => {
@@ -70,6 +72,9 @@ export async function verifyTransaction(opts: {
     const e = decodeEvent(enc);
     if (e.topic !== topic) continue;
     if (normalize(e.payload.agreement_hash) !== opts.agreementHash) return { verified: false, reason: "Event belongs to a different agreement" };
+    for (const [k, want] of Object.entries(opts.expectFields ?? {})) {
+      if (String(normalize(e.payload[k])) !== want) return { verified: false, reason: `The network recorded a different ${k.replace(/_/g, " ")} than the one computed from your files` };
+    }
     return { verified: true, event: e };
   }
   return { verified: false, reason: `No ${topic} event from this transaction` };

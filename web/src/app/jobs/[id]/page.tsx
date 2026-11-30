@@ -198,13 +198,13 @@ function LiveActions({ job, role, onDone }: { job: any; role: "buyer" | "provide
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const pay = async (action: string) => {
+  const pay = async (action: string, extra: Record<string, unknown> = {}) => {
     setBusy(true); setError(null); setNote("");
     try {
-      const plan = await api<{ instructions: unknown[]; max_fee: string }>(`/api/jobs/${job.job_id}/wallet-request`, { json: { action } });
+      const plan = await api<{ instructions: unknown[]; max_fee: string }>(`/api/jobs/${job.job_id}/wallet-request`, { json: { action, ...extra } });
       const tx = await runWalletRequest(plan, setNote);
       setNote("Confirming on the network…");
-      const body: Record<string, string> = { action, transaction_id: tx.transactionId };
+      const body: Record<string, unknown> = { ...extra, action, transaction_id: tx.transactionId };
       if (action === "fund") {
         const known = [job.agreement?.buyer?.account, job.agreement?.provider?.account].filter(Boolean);
         const found = newComponentCandidates(tx.raw, known);
@@ -228,10 +228,10 @@ function LiveActions({ job, role, onDone }: { job: any; role: "buyer" | "provide
   const s = job.status;
   let content: React.ReactNode = null;
   if (role === "buyer" && s === "awaiting_funding") content = <button className="btn btn-primary" disabled={busy} onClick={() => pay("fund")}>Pay with wallet</button>;
-  else if (role === "buyer" && s === "delivered") content = <button className="btn btn-primary" disabled={busy} onClick={() => pay("approve")}>Approve and release payment</button>;
+  else if (role === "buyer" && s === "delivered") content = <ReviewForm job={job} busy={busy} onApprove={() => pay("approve")} onRevise={(b) => pay("request_revision", b as Record<string, unknown>)} />;
   else if (role === "provider" && s === "delivered") content = <button className="btn" disabled={busy} onClick={() => pay("claim_review_timeout")}>Claim payment after the review window</button>;
   else if (role === "buyer" && (s === "funded" || s === "revision_requested")) content = <button className="btn" disabled={busy} onClick={() => pay("claim_refund")}>Claim refund after the deadline</button>;
-  else if (role === "provider" && (s === "funded" || s === "revision_requested")) content = <p className="text-sm text-muted-foreground">Delivering from your wallet is not available in the app yet.</p>;
+  else if (role === "provider" && (s === "funded" || s === "revision_requested")) content = <DeliveryForm job={job} busy={busy} onSubmit={(b: unknown) => pay("submit_delivery", b as Record<string, unknown>)} />;
   if (!content) return null;
   return (
     <div className="card space-y-3 p-5">
@@ -297,7 +297,7 @@ function ReviewForm({ job, busy, onApprove, onRevise }: { job: any; busy: boolea
   const [revising, setRevising] = useState(false);
   const [reason, setReason] = useState("");
   const [unmet, setUnmet] = useState<string[]>([]);
-  const canRevise = job.contract.revisions_used < job.max_revisions;
+  const canRevise = (job.contract?.revisions_used ?? (job.revision ? 1 : 0)) < job.max_revisions;
   if (!revising)
     return (
       <div className="space-y-3">

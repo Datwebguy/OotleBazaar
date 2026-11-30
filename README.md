@@ -163,7 +163,7 @@ Environment variables: `DATABASE_URL` (required), `SESSION_SECRET` (32+ characte
 
 ## Known limitations
 
-- Live orders: delivery and revision requests cannot yet be sent from a wallet in the app. The new agreement's address is read from the wallet's reply by pattern, which has not been checked against a real reply.
+- Live orders: the new agreement's address is read from the wallet's reply by pattern, which has not been checked against a real reply.
 - Wallet fees: the maximum fee offered (3 TARI) is a cap chosen without measurement.
 - Practice mode uses a TypeScript copy of the contract, not the network; see the status table.
 - Wallet sign-in covers Esmeralda only.
