@@ -1,0 +1,158 @@
+/**
+ * REST API. One router, thin handlers: every handler calls src/server/bazaar.ts.
+ *
+ * Identity (MVP limitation, documented): the web demo uses demo personas selected with a cookie;
+ * there is no password or wallet login yet. Agents authenticate with owner-issued bearer keys.
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import * as B from "@/server/bazaar";
+import { issueAgentKey, listAgentKeys, revokeAgentKey, resolveAgentKey, requireScope, audit, AgentPrincipal } from "@/server/agents";
+import { handleMcp } from "@/server/mcp";
+import { validateInputs } from "@/lib/spec";
+import { OPENAPI } from "@/server/openapi";
+
+
+type Ctx = { req: NextRequest; params: string[]; body: any; actor: string | null; agent: AgentPrincipal | null };
+
+const json = (data: unknown, status = 200) =>
+  new NextResponse(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), { status, headers: { "content-type": "application/json" } });
+
+function needUser(c: Ctx): string {
+  const id = c.agent?.ownerId ?? c.actor;
+  if (!id) throw new B.AppError("UNAUTHENTICATED", "Choose a demo identity (POST /api/session) or use an agent key", 401);
+  return id;
+}
+/** Browser-only actions (publishing, delivery, timeout/refund claims, key management) are not exposed to agent keys. */
+function needHuman(c: Ctx): string {
+  if (c.agent) throw new B.AppError("INSUFFICIENT_PERMISSIONS", "This operation is not available to agent keys", 403);
+  return needUser(c);
+}
+function scope(c: Ctx, s: Parameters<typeof requireScope>[1]) {
+  if (c.agent) requireScope(c.agent, s);
+}
+
+type Handler = (c: Ctx) => Promise<unknown>;
+const routes: [string, string, Handler][] = [
+  ["GET", "openapi.json", async () => OPENAPI],
+  ["GET", "session", async (c) => ({ actor: c.actor ? await B.getUser(c.actor) : null, users: await B.listUsers() })],
+  ["GET", "services", async (c) => {
+    scope(c, "services:read");
+    const p = c.req.nextUrl.searchParams;
+    return B.searchServices({ q: p.get("q") ?? undefined, category: p.get("category") ?? undefined, provider_id: p.get("provider_id") ?? undefined, page: Number(p.get("page") ?? 1), limit: Number(p.get("limit") ?? 20) });
+  }],
+  ["POST", "services", async (c) => B.publishService(needHuman(c), c.body?.specification)],
+  ["GET", "services/:id", async (c) => { scope(c, "services:read"); return B.getService(c.params[1]); }],
+  ["GET", "services/:id/versions/:v", async (c) => { scope(c, "services:read"); return B.getService(c.params[1], Number(c.params[3])); }],
+  ["POST", "services/:id/versions", async (c) => B.publishVersion(needHuman(c), c.params[1], c.body?.specification)],
+  ["POST", "services/:id/validate-inputs", async (c) => {
+    scope(c, "services:read");
+    const s = await B.getService(c.params[1], c.body?.version);
+    return validateInputs(s.specification, c.body?.inputs ?? {});
+  }],
+  ["GET", "providers/:id", async (c) => B.providerProfile(c.params[1])],
+  ["GET", "providers/:id/history", async (c) => { scope(c, "records:read"); return B.providerHistory(c.params[1]); }],
+  ["POST", "jobs/prepare", async (c) => { scope(c, "jobs:prepare"); return B.prepareJob(needUser(c), c.body?.service_id, Number(c.body?.version), c.body?.inputs ?? {}, c.body?.network ?? "simulation"); }],
+  ["POST", "jobs", async (c) => {
+    scope(c, "jobs:create");
+    if (c.agent) {
+      const amount = BigInt(c.body?.prepared?.agreement?.price?.amount ?? "0");
+      if (amount > c.agent.spendingLimit) throw new B.AppError("INSUFFICIENT_PERMISSIONS", "Price exceeds the owner's agent spending limit", 403);
+    }
+    return B.createJob(needUser(c), c.body?.prepared, c.body?.inputs ?? {}, c.agent ? "agent" : "api");
+  }],
+  ["GET", "jobs", async (c) => {
+    scope(c, "jobs:read");
+    const p = c.req.nextUrl.searchParams;
+    return { results: await B.listJobs(needUser(c), { role: (p.get("role") as "buyer" | "provider") ?? undefined, status: p.get("status") ?? undefined }) };
+  }],
+  ["GET", "jobs/:id", async (c) => { scope(c, "jobs:read"); return B.getJob(c.params[1], needUser(c)); }],
+  ["GET", "jobs/:id/deliveries", async (c) => { scope(c, "jobs:read"); return { deliveries: (await B.getJob(c.params[1], needUser(c))).deliveries }; }],
+  ["POST", "jobs/:id/deliveries", async (c) => B.submitDelivery(needHuman(c), c.params[1], c.body)],
+  ["POST", "jobs/:id/revisions", async (c) => { scope(c, "jobs:revise"); return B.requestRevision(needUser(c), c.params[1], c.body, c.agent ? "agent" : "user"); }],
+  ["POST", "jobs/:id/approve", async (c) => { scope(c, "jobs:approve"); return B.approveDelivery(needUser(c), c.params[1], Number(c.body?.delivery_number), c.agent ? "agent" : "user"); }],
+  ["POST", "jobs/:id/claim-timeout", async (c) => B.claimReviewTimeout(needHuman(c), c.params[1])],
+  ["POST", "jobs/:id/refund", async (c) => B.claimRefund(needHuman(c), c.params[1])],
+  ["GET", "completions/:id", async (c) => { scope(c, "records:read"); return B.getCompletionRecord(c.params[1]); }],
+  ["GET", "completions/:id/verify", async (c) => { scope(c, "records:read"); return B.verifyCompletionRecord(c.params[1]); }],
+  ["GET", "sim/clock", async () => ({ network: "simulation", epoch: await B.currentEpoch("simulation"), note: "Simulated epochs (1 epoch = 1 simulated hour). Not a real network." })],
+  ["POST", "sim/clock", async (c) => { needHuman(c); return { epoch: await B.advanceSimClock(Number(c.body?.epochs)) }; }],
+  ["GET", "agent-keys", async (c) => ({ keys: await listAgentKeys(needHuman(c)) })],
+  ["POST", "agent-keys", async (c) => issueAgentKey(needHuman(c), c.body?.label, c.body?.scopes ?? [], String(c.body?.spending_limit ?? "0"), Number(c.body?.days ?? 7))],
+  ["POST", "agent-keys/:id/revoke", async (c) => revokeAgentKey(needHuman(c), c.params[1])],
+];
+
+function match(method: string, path: string[]) {
+  for (const [m, pattern, h] of routes) {
+    if (m !== method) continue;
+    const parts = pattern.split("/");
+    if (parts.length !== path.length) continue;
+    if (parts.every((p, i) => p.startsWith(":") || p === path[i])) return h;
+  }
+  return null;
+}
+
+async function handle(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  const path = (await params).path;
+  try {
+    await B.init();
+    // Session (demo persona)
+    if (path[0] === "session" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      await B.getUser(String(body.user_id));
+      const res = json({ ok: true, actor: body.user_id });
+      res.cookies.set("bazaar_actor", String(body.user_id), { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" });
+      return res;
+    }
+    const auth = req.headers.get("authorization");
+    let agent: AgentPrincipal | null = null;
+    if (auth?.startsWith("Bearer ")) {
+      agent = await resolveAgentKey(auth.slice(7));
+      if (!agent) throw new B.AppError("UNAUTHENTICATED", "Invalid, revoked or expired agent key", 401);
+    }
+    // MCP endpoint
+    if (path[0] === "mcp") {
+      if (!agent) throw new B.AppError("UNAUTHENTICATED", "MCP requires an agent key (Authorization: Bearer obz_...)", 401);
+      if (req.method !== "POST") return json({ error: { code: "METHOD_NOT_ALLOWED", message: "POST JSON-RPC 2.0 messages" } }, 405);
+      const out = await handleMcp(agent, await req.json());
+      return out ? json(out) : new NextResponse(null, { status: 202 });
+    }
+    // Files
+    if (path[0] === "files") {
+      const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
+      if (req.method === "POST" && path.length === 1) {
+        if (!actor) throw new B.AppError("UNAUTHENTICATED", "Choose a demo identity first", 401);
+        const form = await req.formData();
+        const file = form.get("file");
+        if (!(file instanceof File)) throw new B.AppError("INVALID_INPUT", "multipart field 'file' required");
+        const type = file.type || (file.name.endsWith(".csv") ? "text/csv" : file.name.endsWith(".md") ? "text/markdown" : "text/plain");
+        return json(await B.storeFile(actor, file.name, type, new Uint8Array(await file.arrayBuffer())), 201);
+      }
+      if (req.method === "GET" && path.length === 2) {
+        const viewer = agent?.ownerId ?? actor;
+        const f = await B.readFile(path[1], viewer);
+        return new NextResponse(new Uint8Array(f.content), {
+          headers: {
+            "content-type": f.media_type + "; charset=utf-8",
+            "content-disposition": `attachment; filename="${f.file_name}"`,
+            "x-content-sha256": f.sha256,
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
+    }
+    const h = match(req.method, path);
+    if (!h) throw new B.AppError("NOT_FOUND", `No route ${req.method} /api/${path.join("/")}`, 404);
+    const body = req.method === "POST" ? await req.json().catch(() => { throw new B.AppError("INVALID_INPUT", "Body must be JSON"); }) : undefined;
+    const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
+    const result = await h({ req, params: path, body, actor, agent });
+    if (agent) await audit(agent, `${req.method} /api/${path.join("/")}`, "rest", "ok", path[0] === "jobs" ? path[1] : undefined);
+    return json(result, req.method === "POST" ? 200 : 200);
+  } catch (e) {
+    if (e instanceof B.AppError) return json({ error: { code: e.code, message: e.message, details: e.details } }, e.status);
+    console.error(e);
+    return json({ error: { code: "INTERNAL", message: "Internal error", details: [] } }, 500);
+  }
+}
+
+export { handle as GET, handle as POST };
