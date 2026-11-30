@@ -6,9 +6,13 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import * as B from "../src/server/bazaar";
 import { sql } from "../src/server/db";
 import { CSV_CLEANING_SPEC } from "../src/lib/demoServices";
+import { sha256Hex } from "../src/lib/canonical";
 
+// Practice-ledger fixtures: one practice group (preview ledger only).
 const PROVIDER = "usr_ada", BUYER = "usr_bola", OTHER = "usr_chidi";
-let serviceId = "";
+// Real-account fixtures for live-network tests (no practice group).
+const RB = "usr_real_buyer", RP = "usr_real_provider", RO = "usr_real_other";
+let serviceId = "", realServiceId = "";
 
 const csv = (s: string) => new TextEncoder().encode(s);
 
@@ -36,8 +40,15 @@ const expectErr = async (p: Promise<unknown>, code: string, msg?: string) => {
 beforeAll(async () => {
   await sql.unsafe("drop schema public cascade; create schema public;");
   await B.init();
-  const r = await B.searchServices({ q: "csv" });
-  serviceId = r.results.find((x) => x.name === CSV_CLEANING_SPEC.name)!.service_id;
+  const mk = async (id: string, name: string, group: string | null) => {
+    await sql`insert into users (id, display_name, description, is_demo, practice_group) values (${id}, ${name}, '', ${group !== null}, ${group})`;
+    const pk = sha256Hex("sim-pk:" + id);
+    await sql`insert into wallets (id, user_id, network, account_address, public_key, wallet_type) values (${"wal_" + id}, ${id}, 'simulation', ${"sim_" + pk.slice(0, 16)}, ${pk}, 'simulation')`;
+  };
+  for (const id of [PROVIDER, BUYER, OTHER]) await mk(id, id, "pg_test");
+  for (const id of [RB, RP, RO]) await mk(id, id, null);
+  serviceId = (await B.publishService(PROVIDER, CSV_CLEANING_SPEC) as { service_id: string }).service_id;
+  realServiceId = (await B.publishService(RP, CSV_CLEANING_SPEC) as { service_id: string }).service_id;
 });
 
 describe("services", () => {
@@ -46,9 +57,20 @@ describe("services", () => {
     expect(s.version).toBe(1);
     expect(s.specification.name).toBe(CSV_CLEANING_SPEC.name);
     expect(s.specification_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect((await B.searchServices({ category: "data-services" })).results.length).toBe(1);
-    expect((await B.searchServices({})).results.length).toBe(5); // CSV service + four sample listings in other categories
-    expect((await B.searchServices({ q: "plumbing" })).results.length).toBe(0);
+    expect((await B.searchServices({ category: "data-services", viewer_id: BUYER })).results.length).toBe(1);
+    expect((await B.searchServices({ viewer_id: BUYER })).results.length).toBe(1);
+    expect((await B.searchServices({ q: "plumbing", viewer_id: BUYER })).results.length).toBe(0);
+  });
+  it("keeps practice and real listings apart", async () => {
+    expect((await B.searchServices({})).results.map((x) => x.service_id)).toEqual([realServiceId]); // visitors see only real listings
+    expect((await B.searchServices({ viewer_id: RB })).results.map((x) => x.service_id)).toEqual([realServiceId]);
+    expect((await B.searchServices({ viewer_id: BUYER })).results.map((x) => x.service_id)).toEqual([serviceId]); // practice users see only their group's
+    // a practice buyer cannot hire a real provider, nor a real buyer a practice one
+    const inputs = { source_csv: await B.storeFile(BUYER, "p.csv", "text/csv", csv("id\n1\n")), target_schema: "id:integer", cleaning_rules: "trim", row_removal_policy: "never_remove" };
+    await expectErr(B.prepareJob(BUYER, realServiceId, 1, inputs), "NOT_FOUND");
+    await expectErr(B.prepareJob(RB, serviceId, 1, inputs), "NOT_FOUND");
+    await expectErr(B.prepareJob(BUYER, serviceId, 1, inputs, "esmeralda"), "INVALID_INPUT");
+    await expectErr(B.prepareJob(RB, realServiceId, 1, inputs, "simulation"), "INVALID_INPUT");
   });
 
   it("rejects an invalid spec and keeps published versions immutable at the database level", async () => {
@@ -110,7 +132,7 @@ describe("services", () => {
     const { job } = await hire();
     await deliver(job.job_id);
     await expectErr(B.claimReviewTimeout(PROVIDER, job.job_id), "CONTRACT_REJECTED", "Review period has not ended");
-    await B.advanceSimClock(job.windows.review + 1);
+    await B.advanceSimClock(BUYER, job.windows.review + 1);
     await expectErr(B.approveDelivery(BUYER, job.job_id, 1), "CONTRACT_REJECTED", "Review period has ended");
     const done = await B.claimReviewTimeout(PROVIDER, job.job_id);
     expect(done.status).toBe("timeout_settled");
@@ -120,7 +142,7 @@ describe("services", () => {
   it("refund path: expired is shown separately until the refund is claimed", async () => {
     const { job } = await hire();
     await expectErr(B.claimRefund(BUYER, job.job_id), "CONTRACT_REJECTED", "Delivery deadline has not passed");
-    await B.advanceSimClock(job.windows.delivery + 1);
+    await B.advanceSimClock(BUYER, job.windows.delivery + 1);
     const expired = await B.getJob(job.job_id, BUYER);
     expect(expired.status).toBe("funded");
     expect(expired.derived_status).toContain("Expired");
@@ -166,11 +188,11 @@ describe("profile, wallet, notifications, idempotency", () => {
     expect(me.user.display_name).toBe("Bola A.");
   });
   it("links only well-formed payout addresses and never asks for keys", async () => {
-    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: "0xdeadbeef" }), "INVALID_INPUT");
-    await expectErr(B.linkWallet(BUYER, { network: "mainnet", address: "otl_esm_1qqqqqqqqqqqqqqqqqqqqqqqqq" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(RO, { network: "esmeralda", address: "0xdeadbeef" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(RO, { network: "mainnet", address: "otl_esm_1qqqqqqqqqqqqqqqqqqqqqqqqq" }), "INVALID_INPUT");
+    // practice accounts never link real wallets
     const addr = "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u";
-    const me = await B.linkWallet(BUYER, { network: "esmeralda", address: addr });
-    expect(me.wallets.find((w: any) => w.network === "esmeralda")?.account_address).toBe(addr);
+    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: addr }), "FORBIDDEN");
   });
   it("notifies the other party, not the actor, and tracks unread", async () => {
     await B.markNotificationsSeen(PROVIDER);
@@ -212,14 +234,14 @@ describe("linkWallet", () => {
   const ADDR = "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u";
   const COMP = "component_" + "b5".repeat(32);
   it("stores the real account key and rejects wrong network, bad checksum and double claims", async () => {
-    await B.linkWallet(BUYER, { network: "esmeralda", address: ADDR, account_component: COMP });
-    const [w] = await sql`select public_key, account_component from wallets where user_id = ${BUYER} and network = 'esmeralda'`;
+    await B.linkWallet(RB, { network: "esmeralda", address: ADDR, account_component: COMP });
+    const [w] = await sql`select public_key, account_component from wallets where user_id = ${RB} and network = 'esmeralda'`;
     expect(w.public_key).toBe("6cbf577fc05dff81addf2b35b6464d63c42b5f1c69987eda7625d4bd1b37ff53");
     expect(w.account_component).toBe(COMP);
-    await expectErr(B.linkWallet(BUYER, { network: "mainnet", address: ADDR }), "INVALID_INPUT");
-    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: ADDR.slice(0, -1) + "q" }), "INVALID_INPUT");
-    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: ADDR, account_component: "component_xyz" }), "INVALID_INPUT");
-    await expectErr(B.linkWallet(OTHER, { network: "esmeralda", address: ADDR }), "CONFLICT");
+    await expectErr(B.linkWallet(RB, { network: "mainnet", address: ADDR }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(RB, { network: "esmeralda", address: ADDR.slice(0, -1) + "q" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(RB, { network: "esmeralda", address: ADDR, account_component: "component_xyz" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(RO, { network: "esmeralda", address: ADDR }), "CONFLICT");
   });
 });
 
@@ -250,27 +272,27 @@ describe("live-network (esmeralda) job with wallet requests and verified recordi
   const TX = "ab".repeat(32), COMPONENT = "component_" + "cc".repeat(32);
 
   beforeAll(async () => {
-    await B.linkWallet(BUYER, { network: "esmeralda", address: "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u", account_component: "component_" + "b5".repeat(32) });
-    await B.linkWallet(PROVIDER, { network: "esmeralda", address: mkAddr("aa"), account_component: "component_" + "a1".repeat(32) });
-    const src = await B.storeFile(BUYER, "c.csv", "text/csv", csv("id\n1\n"));
+    await B.linkWallet(RB, { network: "esmeralda", address: "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u", account_component: "component_" + "b5".repeat(32) });
+    await B.linkWallet(RP, { network: "esmeralda", address: mkAddr("aa"), account_component: "component_" + "a1".repeat(32) });
+    const src = await B.storeFile(RB, "c.csv", "text/csv", csv("id\n1\n"));
     const inputs = { source_csv: src, target_schema: "id:integer", cleaning_rules: "trim", row_removal_policy: "never_remove" };
-    const prepared = await B.prepareJob(BUYER, serviceId, 1, inputs, "esmeralda");
-    const job = (await B.createJob(BUYER, prepared, inputs)) as { job_id: string; agreement_hash: string; status: string };
+    const prepared = await B.prepareJob(RB, realServiceId, 1, inputs, "esmeralda");
+    const job = (await B.createJob(RB, prepared, inputs)) as { job_id: string; agreement_hash: string; status: string };
     jobId = job.job_id; agreementHash = job.agreement_hash;
     expect(job.status).toBe("awaiting_funding");
   });
   afterAll(() => { globalThis.fetch = realFetch; });
 
   it("builds fund instructions for the buyer only, with the real provider key and the exact windows", async () => {
-    const r = await B.walletRequest(BUYER, jobId, "fund");
+    const r = await B.walletRequest(RB, jobId, "fund");
     const call = (r.instructions[2] as any).CallFunction;
     expect(r.expected_event).toBe("JobAgreement.AgreementFunded");
     expect(call.address).toBe("ab".repeat(32));
     expect(call.args[2].Literal).toBe("5820" + "aa".repeat(32)); // provider public key decoded from their address
     expect(call.args[6].Literal).toBe("5820" + agreementHash);
-    await expectErr(B.walletRequest(PROVIDER, jobId, "fund"), "UNAUTHORIZED_OPERATION");
-    await expectErr(B.walletRequest(OTHER, jobId, "fund"), "UNAUTHORIZED_OPERATION");
-    await expectErr(B.walletRequest(BUYER, jobId, "approve"), "INVALID_STATE");
+    await expectErr(B.walletRequest(RP, jobId, "fund"), "UNAUTHORIZED_OPERATION");
+    await expectErr(B.walletRequest(RO, jobId, "fund"), "UNAUTHORIZED_OPERATION");
+    await expectErr(B.walletRequest(RB, jobId, "approve"), "INVALID_STATE");
   });
 
   const stub = (decision: unknown, eventHash: string, txId = TX) => {
@@ -282,24 +304,24 @@ describe("live-network (esmeralda) job with wallet requests and verified recordi
 
   it("refuses to record funding the network has not confirmed", async () => {
     stub({ Abort: "rejected" }, agreementHash);
-    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
+    await expectErr(B.recordLiveTransaction(RB, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
     stub("Commit", "ee".repeat(32));
-    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
-    await expectErr(B.recordLiveTransaction(PROVIDER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "UNAUTHORIZED_OPERATION");
+    await expectErr(B.recordLiveTransaction(RB, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
+    await expectErr(B.recordLiveTransaction(RP, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "UNAUTHORIZED_OPERATION");
     const [j] = await sql`select status from jobs where id = ${jobId}`;
     expect(j.status).toBe("awaiting_funding");
   });
 
   it("records a confirmed funding once, and only once", async () => {
     stub("Commit", agreementHash);
-    const j = (await B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT })) as { status: string; contract_component_address: string };
+    const j = (await B.recordLiveTransaction(RB, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT })) as { status: string; contract_component_address: string };
     expect(j.status).toBe("funded");
     expect(j.contract_component_address).toBe(COMPONENT);
     // replaying the same funding is refused: the job has moved on (the transaction-id uniqueness check backs this up)
-    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "INVALID_STATE");
+    await expectErr(B.recordLiveTransaction(RB, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "INVALID_STATE");
     const [{ n }] = await sql`select count(*)::int as n from chain_transactions where job_id = ${jobId}`;
     expect(n).toBe(1);
-    const r = await B.walletRequest(PROVIDER, jobId, "claim_review_timeout").catch((e) => e);
+    const r = await B.walletRequest(RP, jobId, "claim_review_timeout").catch((e) => e);
     expect(r.code).toBe("INVALID_STATE"); // nothing delivered yet
   });
 });
@@ -310,7 +332,7 @@ describe("retireService", () => {
     const id = (job as { job_id: string }).job_id;
     await expectErr(B.retireService(OTHER, serviceId), "UNAUTHORIZED_OPERATION");
     await B.retireService(PROVIDER, serviceId);
-    const r = await B.searchServices({ q: "csv" });
+    const r = await B.searchServices({ q: "csv", viewer_id: BUYER });
     expect(r.results.find((x) => x.service_id === serviceId)).toBeUndefined();
     const src = await B.storeFile(BUYER, "x.csv", "text/csv", csv("id\n1\n"));
     const inputs = { source_csv: src, target_schema: "id:integer", cleaning_rules: "trim", row_removal_policy: "never_remove" };

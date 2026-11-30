@@ -16,7 +16,7 @@ import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus
 import { buildFundInstructions, buildMethodInstructions, type Instruction } from "@/lib/walletRequest";
 import { decodeOotleAddress } from "@/lib/ootleAddress";
 import { verifyTransaction } from "@/lib/chainVerify";
-import { CSV_CLEANING_SPEC, SAMPLE_SERVICES } from "@/lib/demoServices";
+import { buildSignInMessage, parseSignInMessage, verifySignIn } from "@/lib/walletAuth";
 
 export class AppError extends Error {
   constructor(public code: string, message: string, public status = 400, public details: unknown[] = []) {
@@ -27,52 +27,118 @@ export class AppError extends Error {
 const newId = (p: string) => `${p}_${randomBytes(9).toString("base64url")}`;
 
 // ------------------------------------------------------------------------------------------------
-// Demo data
+// Start-up
 // ------------------------------------------------------------------------------------------------
 
-export const DEMO_USERS = [
-  { id: "usr_ada", display_name: "CleanSheet Data", description: "Data cleaning and normalization studio." },
-  { id: "usr_bola", display_name: "Demo Buyer", description: "Sample buyer account for trying the marketplace." },
-  { id: "usr_chidi", display_name: "Demo Buyer 2", description: "Second sample buyer account." },
-  ...SAMPLE_SERVICES.map((s) => s.provider),
-];
-
-let seeding: Promise<void> | null = null;
+let ready: Promise<void> | null = null;
 export async function init() {
   await ensureSchema();
-  if (!seeding) seeding = seed().catch((e) => { seeding = null; throw e; });
-  return seeding;
+  if (!ready) ready = purgeLegacySampleData().catch((e) => { ready = null; throw e; });
+  return ready;
 }
 
-async function seed() {
-  const [{ n }] = await sql`select count(*)::int as n from users`;
-  if (n > 0) {
-    for (const u of DEMO_USERS) await sql`update users set display_name = ${u.display_name}, description = ${u.description} where id = ${u.id} and is_demo`;
-    return;
-  }
-  for (const u of DEMO_USERS) {
-    await sql`insert into users (id, display_name, description, is_demo) values (${u.id}, ${u.display_name}, ${u.description}, true)`;
-    const pk = sha256Hex("sim-pk:" + u.id);
-    await sql`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
-      values (${newId("wal")}, ${u.id}, 'simulation', ${"sim_account_" + pk.slice(0, 16)}, ${pk}, 'simulation')`;
-  }
-  await publishService("usr_ada", CSV_CLEANING_SPEC);
-  for (const s of SAMPLE_SERVICES) await publishService(s.provider.id, s.spec);
+/**
+ * Earlier versions seeded invented sample businesses and demo accounts. The product holds no sample data, so on
+ * first start after that change everything is cleared once. Real accounts did not exist before this point.
+ */
+async function purgeLegacySampleData() {
+  const [done] = await sql`select 1 from app_meta where key = 'purged_sample_data_v1'`;
+  if (done) return;
+  await sql.begin(async (q) => {
+    await q`truncate table users cascade`;
+    await q`insert into app_meta (key, value) values ('purged_sample_data_v1', now()::text)`;
+  });
+}
+
+// ------------------------------------------------------------------------------------------------
+// Practice mode and sign-in
+// ------------------------------------------------------------------------------------------------
+
+/** A practice session: two private accounts (a buyer and a provider) that can only see each other's data. */
+export async function startPractice() {
+  const group = newId("pg");
+  const people = [
+    { role: "buyer", id: newId("pb"), name: "Practice buyer", desc: "Your practice buyer account. Nothing here is real." },
+    { role: "provider", id: newId("pp"), name: "Practice provider", desc: "Your practice provider account. Nothing here is real." },
+  ];
+  await sql.begin(async (q) => {
+    for (const u of people) {
+      await q`insert into users (id, display_name, description, is_demo, practice_group) values (${u.id}, ${u.name}, ${u.desc}, true, ${group})`;
+      const pk = sha256Hex("sim-pk:" + u.id);
+      await q`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
+        values (${newId("wal")}, ${u.id}, 'simulation', ${"practice_account_" + pk.slice(0, 16)}, ${pk}, 'simulation')`;
+    }
+  });
+  return { group, buyer_id: people[0].id, provider_id: people[1].id };
+}
+
+/** The accounts a practice user may switch between (their own group). Real accounts have none. */
+export async function practicePersonas(userId: string) {
+  const u = await getUser(userId);
+  if (!u.practice_group) return [];
+  return sql`select id, display_name, case when id like 'pb_%' then 'buyer' else 'provider' end as role
+    from users where practice_group = ${u.practice_group} order by role`;
+}
+
+export async function newSignInChallenge(domain: string, uri: string) {
+  const nonce = randomBytes(16).toString("hex");
+  const issued = new Date(), expires = new Date(issued.getTime() + 5 * 60_000);
+  await sql`insert into auth_nonces (nonce, expires_at) values (${nonce}, ${expires})`;
+  await sql`delete from auth_nonces where expires_at < now() - interval '1 hour'`;
+  const message = buildSignInMessage({
+    domain, uri, network: "esmeralda", nonce,
+    statement: "Sign in to Ootle Bazaar. This does not send a transaction or move any funds.",
+    issuedAt: issued.toISOString(), expirationTime: expires.toISOString(),
+  });
+  return { message, nonce, expires_at: expires.toISOString() };
+}
+
+/** Verifies a wallet's signed sign-in, then finds or creates the account that owns that wallet. */
+export async function signInWithWallet(domain: string, body: { message?: string; walletAddress?: string; publicNonce?: string; signature?: string }) {
+  const message = String(body.message ?? "");
+  const parsed = parseSignInMessage(message);
+  if (!parsed) throw new AppError("INVALID_INPUT", "Not a sign-in message", 422);
+  // Consume the nonce first, atomically: one challenge can be used once, and only before it expires.
+  const used = await sql`update auth_nonces set used = true where nonce = ${parsed.nonce} and used = false and expires_at > now() returning nonce`;
+  if (!used.length) throw new AppError("INVALID_CHALLENGE", "This sign-in request was already used or has expired. Try again.", 401);
+  const v = verifySignIn(message, { walletAddress: String(body.walletAddress ?? ""), publicNonce: String(body.publicNonce ?? ""), signature: String(body.signature ?? "") }, { domain, nonce: parsed.nonce });
+  if (!v.ok) throw new AppError("INVALID_SIGNATURE", v.reason, 401);
+  const [w] = await sql`select user_id from wallets where network = 'esmeralda' and public_key = ${v.ownerKey} and wallet_type = 'linked'`;
+  if (w) return { user_id: w.user_id as string, created: false };
+  const id = newId("usr");
+  const addr = String(body.walletAddress);
+  await sql.begin(async (q) => {
+    await q`insert into users (id, display_name, description, is_demo) values (${id}, ${"Member " + v.ownerKey.slice(0, 6)}, '', false)`;
+    await q`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
+      values (${newId("wal")}, ${id}, 'esmeralda', ${addr}, ${v.ownerKey}, 'linked')`;
+  });
+  return { user_id: id, created: true };
 }
 
 // ------------------------------------------------------------------------------------------------
 // Clock
 // ------------------------------------------------------------------------------------------------
 
-export async function currentEpoch(network: string): Promise<number> {
+async function groupOf(userId: string): Promise<string | null> {
+  const [u] = await sql`select practice_group from users where id = ${userId}`;
+  return u?.practice_group ?? null;
+}
+
+/** Practice ledger epoch for a practice group. Real networks read the epoch from the indexer in the browser. */
+export async function currentEpoch(network: string, group: string | null): Promise<number> {
   if (network !== "simulation") throw new AppError("EPOCH_UNAVAILABLE", "Live epoch is read from the network indexer by the client", 501);
-  const [r] = await sql`select epoch from sim_clock where id = 1`;
+  if (!group) throw new AppError("NOT_FOUND", "No practice session", 404);
+  await sql`insert into practice_clocks (group_id) values (${group}) on conflict do nothing`;
+  const [r] = await sql`select epoch from practice_clocks where group_id = ${group}`;
   return Number(r.epoch);
 }
 
-export async function advanceSimClock(epochs: number) {
+export async function advanceSimClock(userId: string, epochs: number) {
   if (!Number.isInteger(epochs) || epochs < 1 || epochs > 1000) throw new AppError("INVALID_INPUT", "epochs must be 1..1000");
-  const [r] = await sql`update sim_clock set epoch = epoch + ${epochs} where id = 1 returning epoch`;
+  const group = await groupOf(userId);
+  if (!group) throw new AppError("FORBIDDEN", "Only practice accounts have a practice clock", 403);
+  await currentEpoch("simulation", group);
+  const [r] = await sql`update practice_clocks set epoch = epoch + ${epochs} where group_id = ${group} returning epoch`;
   return Number(r.epoch);
 }
 
@@ -81,14 +147,11 @@ export async function advanceSimClock(epochs: number) {
 // ------------------------------------------------------------------------------------------------
 
 export async function getUser(id: string) {
-  const [u] = await sql`select id, display_name, description, account_status, is_demo, created_at from users where id = ${id}`;
+  const [u] = await sql`select id, display_name, description, account_status, is_demo, practice_group, created_at from users where id = ${id}`;
   if (!u) throw new AppError("NOT_FOUND", "User not found", 404);
   return u;
 }
 
-export async function listUsers() {
-  return sql`select id, display_name, is_demo from users order by id`;
-}
 
 async function partyRef(userId: string, network: string): Promise<PartyRef> {
   const [w] = await sql`select account_address, account_component, public_key from wallets where user_id = ${userId} and network = ${network} and is_primary`;
@@ -182,7 +245,8 @@ export async function publishVersion(providerId: string, serviceId: string, rawS
   return { service_id: serviceId, version: next, specification_hash: hash };
 }
 
-export async function searchServices(opts: { q?: string; category?: string; provider_id?: string; page?: number; limit?: number }) {
+export async function searchServices(opts: { q?: string; category?: string; provider_id?: string; page?: number; limit?: number; viewer_id?: string | null }) {
+  const viewerGroup = opts.viewer_id ? (await sql`select practice_group from users where id = ${opts.viewer_id}`)[0]?.practice_group ?? null : null;
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
   const offset = (Math.max(opts.page ?? 1, 1) - 1) * limit;
   const q = opts.q?.trim();
@@ -197,7 +261,7 @@ export async function searchServices(opts: { q?: string; category?: string; prov
     from services s
     join service_spec_versions v on v.service_id = s.id and v.version = s.current_version
     join users u on u.id = s.provider_id
-    where s.status = 'active'
+    where s.status = 'active' and u.practice_group is not distinct from ${viewerGroup}
       ${q ? sql`and v.search @@ websearch_to_tsquery('english', ${q})` : sql``}
       ${opts.category ? sql`and v.category = ${opts.category}` : sql``}
       ${opts.provider_id ? sql`and s.provider_id = ${opts.provider_id}` : sql``}
@@ -264,8 +328,19 @@ export async function readFile(fileId: string, viewerId: string | null) {
 // Jobs
 // ------------------------------------------------------------------------------------------------
 
-export async function prepareJob(buyerId: string, serviceId: string, version: number, inputs: Record<string, unknown>, networkId = "simulation") {
+/** Practice accounts only ever use the practice ledger, with accounts in their own group; real accounts only use live networks. */
+async function networkRule(buyerId: string, providerId: string, requested?: string): Promise<string> {
+  const [b] = await sql`select practice_group from users where id = ${buyerId}`;
+  const [p] = await sql`select practice_group from users where id = ${providerId}`;
+  if ((b?.practice_group ?? null) !== (p?.practice_group ?? null)) throw new AppError("NOT_FOUND", "Service not found", 404);
+  const wanted = b?.practice_group ? "simulation" : "esmeralda";
+  if (requested && requested !== wanted) throw new AppError("INVALID_INPUT", b?.practice_group ? "Practice accounts can only use practice mode" : "Real accounts can only place real orders on Esmeralda", 409);
+  return wanted;
+}
+
+export async function prepareJob(buyerId: string, serviceId: string, version: number, inputs: Record<string, unknown>, requestedNetwork?: string) {
   const svc = await getService(serviceId, version);
+  const networkId = await networkRule(buyerId, svc.provider.id, requestedNetwork);
   if (svc.status !== "active") throw new AppError("SERVICE_INACTIVE", "Service is not active", 409);
   if (svc.provider.id === buyerId) throw new AppError("INVALID_INPUT", "You cannot hire your own service", 409);
   const net = getNetwork(networkId);
@@ -321,6 +396,7 @@ export async function createJob(buyerId: string, prepared: { agreement: unknown;
   const [existing] = await sql`select id from jobs where agreement_hash = ${doc.hash}`;
   if (existing) return getJob(existing.id, buyerId);
 
+  await networkRule(buyerId, terms.provider.user_id, terms.network);
   const net = getNetwork(terms.network);
   const jobId = newId("job");
   await sql.begin(async (tx) => {
@@ -354,7 +430,7 @@ async function simTxId(jobId: string, kind: string, epoch: number) {
 async function simulateFunding(jobId: string, buyerId: string) {
   const [j] = await sql`select j.*, a.delivery_window_epochs, a.review_window_epochs, a.revision_window_epochs, a.agreement_json
     from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
-  const epoch = await currentEpoch("simulation");
+  const epoch = await currentEpoch("simulation", await groupOf(buyerId));
   const terms = j.agreement_json as { buyer: PartyRef; provider: PartyRef };
   const state = simCreate({
     signer: terms.buyer.public_key,
@@ -409,7 +485,7 @@ async function runContractCall(
   if (j.network !== "simulation") throw new AppError("WALLET_REQUIRED", "On a live network this action is a wallet transaction; submit it with your wallet and record the transaction id", 409);
   const terms = j.agreement_json as { buyer: PartyRef; provider: PartyRef };
   const signer = actorId === j.buyer_id ? terms.buyer.public_key : terms.provider.public_key;
-  const epoch = await currentEpoch("simulation");
+  const epoch = await currentEpoch("simulation", await groupOf(j.buyer_id));
   let next: SimAgreement;
   try {
     next = simCall(deserializeSim(j.sim_state), signer, epoch, call);
@@ -624,7 +700,7 @@ export async function getJob(jobId: string, viewerId: string | null) {
   const transactions = await sql`select transaction_id, transaction_type, network, status, submitted_at, confirmed_at from chain_transactions where job_id = ${jobId} order by submitted_at`;
   const [completion] = await sql`select id, outcome from completion_records where job_id = ${jobId}`;
   const sim = j.sim_state ? deserializeSim(j.sim_state) : null;
-  const epoch = j.network === "simulation" ? await currentEpoch("simulation") : null;
+  const epoch = j.network === "simulation" ? await currentEpoch("simulation", await groupOf(j.buyer_id)) : null;
   return {
     job_id: j.id,
     network: j.network,
@@ -768,6 +844,7 @@ export async function updateProfile(userId: string, body: { display_name?: strin
 export async function linkWallet(userId: string, body: { network?: string; address?: string; account_component?: string }) {
   const network = body.network === "mainnet" ? "mainnet" : body.network === "esmeralda" ? "esmeralda" : null;
   if (!network) throw new AppError("INVALID_INPUT", "Network must be esmeralda or mainnet", 422);
+  if ((await getUser(userId)).practice_group) throw new AppError("FORBIDDEN", "Practice accounts do not use real wallets. Sign in with your wallet to place real orders.", 403);
   const address = (body.address ?? "").trim();
   let key: string;
   try {

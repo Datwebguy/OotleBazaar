@@ -39,8 +39,13 @@ export default function About() {
         <ul className="mt-4 space-y-3 text-[14px]">
           <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Agreement contract:</strong> built and tested on the Tari Ootle engine, including every deadline.</span></li>
           <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Marketplace and AI agent access:</strong> live.</span></li>
-          <li className="flex gap-3"><span className="text-amber-300">●</span><span><strong>Checkout:</strong> preview mode. Orders follow exactly the same rules as the contract, but no real funds move until the contract is published on Tari Ootle.</span></li>
-          <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Wallet:</strong> connect Sapient from the sign-in menu.</span></li>
+          {process.env.NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS ? (
+            <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Real orders:</strong> on the Esmeralda test network. You approve payments in your own wallet and the contract holds the funds. Test coins have no value.</span></li>
+          ) : (
+            <li className="flex gap-3"><span className="text-amber-300">●</span><span><strong>Real orders:</strong> built for the Esmeralda test network but not open yet, because the agreement contract has not been published there. Until then you can try the whole flow in practice mode.</span></li>
+          )}
+          <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Practice mode:</strong> no wallet and no sign-up. You get a private buyer and provider that only you can see, and nothing in it is real. It follows the same rules as the contract.</span></li>
+          <li className="flex gap-3"><span className="text-primary">●</span><span><strong>Sign-in:</strong> with the Sapient wallet. Your wallet proves the address is yours; no transaction is sent and no funds move.</span></li>
         </ul>
       </section>
 

@@ -185,8 +185,8 @@ function PreviewClock({ epoch, onChange }: { epoch: number; onChange: () => void
   const adv = async (n: number) => { setBusy(true); try { await api("/api/sim/clock", { json: { epochs: n } }); onChange(); } finally { setBusy(false); } };
   return (
     <div className="card p-4 text-sm">
-      <div className="font-semibold">Preview: fast-forward time</div>
-      <p className="text-xs text-muted-foreground mt-1">Skip ahead to see what happens when a deadline passes. Preview orders only. Now: {epochToDate(epoch, epoch).toLocaleDateString()}.</p>
+      <div className="font-semibold">Practice: fast-forward time</div>
+      <p className="text-xs text-muted-foreground mt-1">Skip ahead to see what happens when a deadline passes. Practice orders only. Now: {epochToDate(epoch, epoch).toLocaleDateString()}.</p>
       <div className="flex flex-wrap gap-2 mt-2">
         {[["1 day", 24], ["2 days", 49], ["3 days", 73], ["7 days", 169]].map(([l, n]) => <button key={l} className="btn !py-1 !px-2.5" disabled={busy} onClick={() => adv(n as number)}>+{l}</button>)}
       </div>

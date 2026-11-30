@@ -7,9 +7,9 @@ Every result below says what kind of environment it ran in. Nothing here is a ma
 | What | Command | Environment |
 |---|---|---|
 | Contract rules | `cd contracts/job_agreement && cargo test` | Real Ootle engine, in-process (`tari_template_test_tooling 0.57.0`) |
-| App unit and integration | `cd web && npx vitest run` | Local PostgreSQL, preview ledger (a TypeScript mirror of the contract) |
-| HTTP smoke | `web/scripts/smoke.sh` against a running app | Running app, preview ledger |
-| Browser journey | `node web/scripts/e2e.mjs` | Playwright against a running app, preview ledger |
+| App unit and integration | `cd web && npx vitest run` | Local PostgreSQL, practice ledger (a TypeScript mirror of the contract) |
+| HTTP smoke | `web/scripts/smoke.sh` against a running app | Running app; forged cookies, forged sign-in, agent limits |
+| Browser journey | `node web/scripts/e2e.mjs` | Playwright against a running app in practice mode, including phone width |
 
 ## What is covered
 
@@ -20,12 +20,14 @@ Every result below says what kind of environment it ran in. Nothing here is a ma
 - **Wallet requests:** instruction encodings (addresses, integers, hashes) are compared with values produced by the official `@tari-project/ootle` 0.23.0 SDK; the Ootle address decoder is checked against a real Esmeralda address and its known public key.
 - **Live-network orders:** link wallets, create an Esmeralda order, build the funding request, refuse unconfirmed or mismatched transactions, record a confirmed one once. The indexer is stubbed with constructed responses.
 - **Browser, fake wallet:** a live order page was driven with an injected `window.tari`; the wallet received the 3 funding instructions and the app refused the fake transaction because the real indexer had no record of it.
+- **Sign-in:** the wallet signature check (valid, wrong message, wrong address, wrong site, wrong or reused or expired challenge, malformed and non-canonical signatures), the signed session cookie, and the full database flow. The signer in these tests is a stand-in that follows the same scheme. As a cross-check, its signatures were also accepted, and a wrong-challenge signature rejected, by the reference dApp's own verifier running in a browser (universe.tari.mw/paylink). This has **not** been run with a real wallet.
+- **Practice isolation:** each practice session sees only its own listings, has its own clock, cannot link a real wallet, and cannot hire or be hired by real accounts; the public marketplace never shows practice data; legacy seeded data is purged once.
 - **Application lifecycle:** publish, immutable versions, hire, fund, deliver, revise, approve, timeout, refund, completion records, provider history, agent scopes and spending limits.
 
 ## Not yet covered
 
 - Any run against the Esmeralda testnet. No transaction has been submitted.
-- Wallet signing with a real Sapient wallet.
+- Wallet sign-in and signing with a real Sapient wallet.
 - Reading the new agreement's address from a real wallet reply.
 - Delivery and revision requests from a wallet.
 - Delivery evidence hash comparison between the on-chain event and the stored evidence for live jobs.

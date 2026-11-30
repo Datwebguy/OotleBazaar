@@ -119,15 +119,19 @@ The frontend implementation should satisfy the product requirements while allowi
 
 ## Project status (30 Nov 2026)
 
+The product holds **no sample data**. Listings come from real providers; there are no invented businesses or demo accounts.
+
 | Part | Status | Evidence |
 |---|---|---|
 | `JobAgreement` Ootle template (Rust) | Implemented | 28 engine tests pass on the real Ootle engine (`tari_template_test_tooling 0.57.0`), including exact deadline boundaries; mutation-checked |
-| Web app, REST API, MCP endpoint | Implemented on the **simulation network** | 39 Vitest tests (hashing, validation, contract parity, transaction verification, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
+| Web app, REST API, MCP endpoint | Implemented | 63 Vitest tests (hashing, validation, contract parity, transaction verification, sign-in, practice isolation, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
+| Sign-in with a Tari wallet | Implemented, **not tested with a real wallet** | Signature check follows the reference dApp's published code and was cross-checked against its own verifier in a browser; never run with a real Sapient wallet |
+| Practice mode | Implemented | No wallet, no sign-up, no real funds. Each visitor gets a private buyer and provider and their own clock, on a TypeScript copy of the contract (`web/src/lib/sim`, parity-tested). Transaction ids start with `sim:` and the interface says "practice" throughout |
 | Esmeralda testnet deployment | **In progress, not done** | Testnet funds were obtained by burning base-layer test coins; the Ootle wallet had not yet claimed them when this was written. The template is not published and no live transaction exists |
 | Live transaction verification | Implemented, tested offline | `POST /api/jobs/{id}/transactions` checks the indexer before changing job state; tested with built event data, not yet against a real Esmeralda transaction |
-| Sapient wallet checkout | Implemented, **not tested with a real wallet** | Pay, approve and refund/claim flows use the `window.tari` transaction-request methods; instruction encodings are pinned to the official SDK's output. Exercised in a browser with a fake wallet only; never run against a real Sapient wallet or a funded network |
+| Sapient wallet checkout | Implemented, **not tested with a real wallet** | Pay, approve and refund/claim flows use the `window.tari` transaction-request methods; instruction encodings are pinned to the official SDK's output. Exercised in a browser with a fake wallet only |
 
-On the simulation network no funds move. Contract rules run in a TypeScript mirror of the template (`web/src/lib/sim`) with parity tests, and every transaction id starts with `sim:`.
+Real orders need the contract published on Esmeralda. Until then the About page and the status bar say so, and practice mode is the way to try the flow.
 
 ## Repository layout
 
@@ -149,20 +153,20 @@ cargo build --target wasm32-unknown-unknown --release # ~192 KB WASM
 cd web
 pnpm install
 export DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar
-pnpm build && pnpm start                              # http://localhost:3000, schema and demo data are created on first request
+pnpm build && pnpm start                              # http://localhost:3000, the schema is created on first request
 TEST_DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test npx vitest run
 ./scripts/smoke.sh                                    # HTTP smoke test against a running app
 node scripts/e2e.mjs                                  # browser journey (Playwright)
 ```
 
-Environment variables: `DATABASE_URL` (required), `ESME_INDEXER_URL` (optional override of the Esmeralda indexer used to verify transactions), `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` (payment resource, defaults to the native TARI resource), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
+Environment variables: `DATABASE_URL` (required), `SESSION_SECRET` (32+ characters; session cookies are signed with it. If unset, a key is derived from `DATABASE_URL`), `ESME_INDEXER_URL` (optional override of the Esmeralda indexer used to verify transactions), `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` (payment resource, defaults to the native TARI resource), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
 
 ## Known limitations
 
 - Live orders: delivery and revision requests cannot yet be sent from a wallet in the app. The new agreement's address is read from the wallet's reply by pattern, which has not been checked against a real reply.
 - Wallet fees: the maximum fee offered (3 TARI) is a cap chosen without measurement.
-- Demo identities (no login). A real deployment needs authentication and wallet-bound identity.
-- Simulation network only; see the status table.
+- Practice mode uses a TypeScript copy of the contract, not the network; see the status table.
+- Wallet sign-in covers Esmeralda only.
 - Epoch-to-time conversion for Esmeralda is an estimate; exact epoch deadlines are always shown.
 - Files are stored in PostgreSQL (max 5 MB, csv/txt/md/json).
 

@@ -23,8 +23,8 @@ export const TOOLS: Tool[] = [
     description: "Search published services. Returns ids, prices (integer base units), current versions and specification hashes.",
     scope: "services:read",
     inputSchema: obj({ query: { type: "string" }, category: { type: "string" }, max_price: { type: "string", description: "integer base units" }, page: { type: "integer" } }),
-    run: async (_p, a) => {
-      const r = await B.searchServices({ q: a.query, category: a.category, page: a.page });
+    run: async (p, a) => {
+      const r = await B.searchServices({ q: a.query, category: a.category, page: a.page, viewer_id: p.ownerId });
       const max = a.max_price ? BigInt(a.max_price) : null;
       return { ...r, results: r.results.filter((s) => max === null || BigInt(s.price_amount) <= max) };
     },

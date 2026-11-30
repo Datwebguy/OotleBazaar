@@ -12,6 +12,7 @@ import { handleMcp } from "@/server/mcp";
 import { validateInputs } from "@/lib/spec";
 import { OPENAPI } from "@/server/openapi";
 import { rateLimit } from "@/server/rateLimit";
+import { readSession, signSession, SESSION_COOKIE } from "@/server/session";
 
 
 type Ctx = { req: NextRequest; params: string[]; body: any; actor: string | null; agent: AgentPrincipal | null };
@@ -36,11 +37,14 @@ function scope(c: Ctx, s: Parameters<typeof requireScope>[1]) {
 type Handler = (c: Ctx) => Promise<unknown>;
 const routes: [string, string, Handler][] = [
   ["GET", "openapi.json", async () => OPENAPI],
-  ["GET", "session", async (c) => ({ actor: c.actor ? await B.getUser(c.actor) : null, users: await B.listUsers() })],
+  ["GET", "session", async (c) => {
+    const actor = c.actor ? await B.getUser(c.actor).catch(() => null) : null;
+    return { actor, practice: !!actor?.practice_group, personas: actor ? await B.practicePersonas(actor.id) : [] };
+  }],
   ["GET", "services", async (c) => {
     scope(c, "services:read");
     const p = c.req.nextUrl.searchParams;
-    return B.searchServices({ q: p.get("q") ?? undefined, category: p.get("category") ?? undefined, provider_id: p.get("provider_id") ?? undefined, page: Number(p.get("page") ?? 1), limit: Number(p.get("limit") ?? 20) });
+    return B.searchServices({ viewer_id: c.agent?.ownerId ?? c.actor, q: p.get("q") ?? undefined, category: p.get("category") ?? undefined, provider_id: p.get("provider_id") ?? undefined, page: Number(p.get("page") ?? 1), limit: Number(p.get("limit") ?? 20) });
   }],
   ["POST", "services", async (c) => B.publishService(needHuman(c), c.body?.specification)],
   ["GET", "services/:id", async (c) => { scope(c, "services:read"); return B.getService(c.params[1]); }],
@@ -85,8 +89,8 @@ const routes: [string, string, Handler][] = [
   ["POST", "jobs/:id/refund", async (c) => B.claimRefund(needHuman(c), c.params[1])],
   ["GET", "completions/:id", async (c) => { scope(c, "records:read"); return B.getCompletionRecord(c.params[1]); }],
   ["GET", "completions/:id/verify", async (c) => { scope(c, "records:read"); return B.verifyCompletionRecord(c.params[1]); }],
-  ["GET", "sim/clock", async () => ({ network: "simulation", epoch: await B.currentEpoch("simulation"), note: "Simulated epochs (1 epoch = 1 simulated hour). Not a real network." })],
-  ["POST", "sim/clock", async (c) => { needHuman(c); return { epoch: await B.advanceSimClock(Number(c.body?.epochs)) }; }],
+  ["GET", "sim/clock", async (c) => ({ network: "simulation", epoch: await B.currentEpoch("simulation", (await B.getUser(needUser(c))).practice_group), note: "Practice epochs (1 epoch = 1 practice hour). Not real time." })],
+  ["POST", "sim/clock", async (c) => ({ epoch: await B.advanceSimClock(needHuman(c), Number(c.body?.epochs)) })],
   ["GET", "me", async (c) => B.getMe(needHuman(c))],
   ["POST", "me/profile", async (c) => B.updateProfile(needHuman(c), c.body ?? {})],
   ["POST", "me/wallet", async (c) => B.linkWallet(needHuman(c), c.body ?? {})],
@@ -120,12 +124,42 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
       return r;
     }
     await B.init();
-    // Session (demo persona)
+    // Sessions. Cookies are signed; a user id alone proves nothing.
+    const setSession = (res: NextResponse, userId: string, ttlMs: number) =>
+      res.cookies.set(SESSION_COOKIE, signSession(userId, ttlMs), { httpOnly: true, sameSite: "lax", path: "/", maxAge: Math.floor(ttlMs / 1000), secure: process.env.NODE_ENV === "production" });
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "";
     if (path[0] === "session" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
-      await B.getUser(String(body.user_id));
-      const res = json({ ok: true, actor: body.user_id });
-      res.cookies.set("bazaar_actor", String(body.user_id), { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" });
+      const current = readSession((await cookies()).get(SESSION_COOKIE)?.value);
+      if (body.practice === true) {
+        const p = await B.startPractice();
+        const res = json({ ok: true, actor: p.buyer_id });
+        setSession(res, p.buyer_id, 24 * 3600_000);
+        return res;
+      }
+      if (body.persona === "buyer" || body.persona === "provider") {
+        if (!current) throw new B.AppError("UNAUTHENTICATED", "Start practice mode first", 401);
+        const mine = (await B.practicePersonas(current)) as { id: string; role: string }[];
+        const target = mine.find((x) => x.role === body.persona);
+        if (!target) throw new B.AppError("FORBIDDEN", "Only practice accounts can switch roles", 403);
+        const res = json({ ok: true, actor: target.id });
+        setSession(res, target.id, 24 * 3600_000);
+        return res;
+      }
+      throw new B.AppError("INVALID_INPUT", "Start practice mode with {practice:true}, or sign in with a wallet", 422);
+    }
+    if (path[0] === "auth" && path[1] === "challenge" && req.method === "POST") {
+      return json(await B.newSignInChallenge(host, `${req.headers.get("x-forwarded-proto") ?? "http"}://${host}`));
+    }
+    if (path[0] === "auth" && path[1] === "verify" && req.method === "POST") {
+      const r = await B.signInWithWallet(host, await req.json().catch(() => ({})));
+      const res = json({ ok: true, actor: r.user_id, created: r.created });
+      setSession(res, r.user_id, 7 * 24 * 3600_000);
+      return res;
+    }
+    if (path[0] === "auth" && path[1] === "logout" && req.method === "POST") {
+      const res = json({ ok: true });
+      res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0, secure: process.env.NODE_ENV === "production" });
       return res;
     }
     const auth = req.headers.get("authorization");
@@ -143,7 +177,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
     }
     // Files
     if (path[0] === "files") {
-      const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
+      const actor = agent ? null : readSession((await cookies()).get(SESSION_COOKIE)?.value);
       if (req.method === "POST" && path.length === 1) {
         if (!actor) throw new B.AppError("UNAUTHENTICATED", "Sign in first", 401);
         const form = await req.formData();
@@ -168,7 +202,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
     const h = match(req.method, path);
     if (!h) throw new B.AppError("NOT_FOUND", `No route ${req.method} /api/${path.join("/")}`, 404);
     const body = req.method === "POST" ? await req.json().catch(() => { throw new B.AppError("INVALID_INPUT", "Body must be JSON"); }) : undefined;
-    const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
+    const actor = agent ? null : readSession((await cookies()).get(SESSION_COOKIE)?.value);
     // Idempotency for job actions: a retried request with the same key replays the first result.
     const idemKey = req.headers.get("idempotency-key");
     const principal = agent?.ownerId ?? actor;

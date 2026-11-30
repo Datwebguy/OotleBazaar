@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { api } from "@/components/ui";
+import { api, EmptyMarketplace, useActorReload } from "@/components/ui";
 import { ServiceListRow, ServiceRow } from "@/components/ServiceCard";
 import { DitherField, ServiceArt } from "@/components/art";
 import { Reveal, Stagger, StaggerItem, motion } from "@/components/fx";
@@ -31,7 +31,10 @@ const FLOW = [
 
 export default function Home() {
   const [rows, setRows] = useState<ServiceRow[]>([]);
-  useEffect(() => { api<{ results: ServiceRow[] }>("/api/services?limit=6").then((r) => setRows(r.results)).catch(() => {}); }, []);
+  const [loaded, setLoaded] = useState(false);
+  const loadRows = useCallback(() => { api<{ results: ServiceRow[] }>("/api/services?limit=6").then((r) => { setRows(r.results); setLoaded(true); }).catch(() => setLoaded(true)); }, []);
+  useEffect(() => { loadRows(); }, [loadRows]);
+  useActorReload(loadRows);
   return (
     <div className="space-y-20 sm:space-y-32">
       {/* HERO */}
@@ -106,6 +109,7 @@ export default function Home() {
           <h2 className="text-3xl leading-[1.05] sm:text-5xl">Services, scope locked in.</h2>
           <Link href="/explore" className="btn">View all services</Link>
         </Reveal>
+        {loaded && rows.length === 0 && <div className="mt-10"><EmptyMarketplace /></div>}
         <Stagger key={rows.length} className="mt-10 space-y-3">
           {rows.map((s) => <StaggerItem key={s.service_id}><ServiceListRow s={s} /></StaggerItem>)}
         </Stagger>

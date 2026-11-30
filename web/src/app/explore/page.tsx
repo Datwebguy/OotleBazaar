@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronDown, Search } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { api, ErrorBox, ApiError, CATEGORY_LABEL, money } from "@/components/ui";
+import { api, ErrorBox, ApiError, CATEGORY_LABEL, EmptyMarketplace, money, useActorReload } from "@/components/ui";
 import { ServiceListRow, ServiceRow, TokenBadge } from "@/components/ServiceCard";
 import { ServiceArt } from "@/components/art";
 import { Stagger, StaggerItem, motion } from "@/components/fx";
@@ -22,13 +22,16 @@ function Explore() {
   const [rows, setRows] = useState<ServiceRow[] | null>(null);
   const [all, setAll] = useState<ServiceRow[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
-  useEffect(() => { api<{ results: ServiceRow[] }>(`/api/services`).then((r) => setAll(r.results)).catch(() => {}); }, []);
+  const [allLoaded, setAllLoaded] = useState(false);
+  const [tick, setTick] = useState(0);
+  useActorReload(useCallback(() => setTick((t) => t + 1), []));
+  useEffect(() => { api<{ results: ServiceRow[] }>(`/api/services`).then((r) => { setAll(r.results); setAllLoaded(true); }).catch(() => setAllLoaded(true)); }, [tick]);
   useEffect(() => {
     const p = new URLSearchParams();
     if (params.get("q")) p.set("q", params.get("q")!);
     if (category) p.set("category", category);
     api<{ results: ServiceRow[] }>(`/api/services?${p}`).then((r) => { setRows(r.results); setError(null); }).catch(setError);
-  }, [params, category]);
+  }, [params, category, tick]);
   const sorted = useMemo(() => {
     if (!rows) return null;
     const r = [...rows];
@@ -43,7 +46,7 @@ function Explore() {
   };
   return (
     <div>
-      <Featured items={all.slice(0, 4)} />
+      {(!allLoaded || all.length > 0) && <Featured items={all.slice(0, 4)} />}
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Dropdown label={category ? CATEGORY_LABEL[category] : "All"} options={[["", "All"], ...Object.entries(CATEGORY_LABEL)]} onPick={(v) => go({ category: v })} />
         <form className="flex min-w-[220px] flex-1 items-center gap-2 rounded-md border border-foreground/10 bg-foreground/[0.04] px-3" onSubmit={(e) => { e.preventDefault(); go({ q }); }}>
@@ -53,7 +56,7 @@ function Explore() {
         <Dropdown label={{ default: "Default", price_asc: "Price: low to high", price_desc: "Price: high to low" }[sort] ?? "Default"} options={[["default", "Default"], ["price_asc", "Price: low to high"], ["price_desc", "Price: high to low"]]} onPick={(v) => go({ sort: v === "default" ? "" : v })} />
       </div>
       <ErrorBox error={error} />
-      {sorted?.length === 0 && <p className="mt-10 text-center text-muted-foreground">No services match your search.</p>}
+      {sorted?.length === 0 && (q || category ? <p className="mt-10 text-center text-muted-foreground">No services match your search.</p> : <div className="mt-10"><EmptyMarketplace /></div>)}
       <Stagger key={`${category}-${params.get("q")}-${sort}-${sorted?.length ?? 0}`} className="mt-6 space-y-3">
         {sorted?.map((s) => <StaggerItem key={s.service_id}><ServiceListRow s={s} /></StaggerItem>)}
       </Stagger>

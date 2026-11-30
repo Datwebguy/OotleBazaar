@@ -12,7 +12,7 @@ export const OPENAPI = {
       "(services:read, jobs:read, records:read, jobs:prepare, jobs:create, jobs:revise, jobs:approve). Job creation is idempotent by agreement hash.",
   },
   components: {
-    securitySchemes: { agentKey: { type: "http", scheme: "bearer" }, demoCookie: { type: "apiKey", in: "cookie", name: "bazaar_actor" } },
+    securitySchemes: { agentKey: { type: "http", scheme: "bearer" }, sessionCookie: { type: "apiKey", in: "cookie", name: "bazaar_session" } },
     schemas: {
       Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" }, details: { type: "array" } } } } },
     },
@@ -30,6 +30,13 @@ export const OPENAPI = {
     "/api/jobs/{id}": { get: op("Job, agreement, contract state, deliveries, events, transactions (parties only)") },
     "/api/jobs/{id}/deliveries": { get: op("Delivery history"), post: op("Submit delivery (body: {description, outputs:[{output_name,file_id}]}) - provider") },
     "/api/jobs/{id}/revisions": { post: op("Request the single revision (body: {reason, unmet_criteria[]}) - buyer") },
+    "/api/session": { get: op("Current account and, in practice mode, its two practice accounts"), post: op("Start practice mode ({practice:true}) or switch practice role ({persona:'buyer'|'provider'})") },
+    "/api/auth/challenge": { post: op("Get a one-time sign-in message for the wallet to sign (expires in 5 minutes)") },
+    "/api/auth/verify": { post: op("Sign in: body {message, walletAddress, publicNonce, signature} from tari_signWalletOwnershipChallenge") },
+    "/api/auth/logout": { post: op("End the session") },
+    "/api/services/{id}/retire": { post: op("Retire your own listing (provider). Existing orders keep their agreed version") },
+    "/api/jobs/{id}/wallet-request": { post: op("Instructions the party's wallet should sign for fund, approve, claim_review_timeout or claim_refund on a live-network order") },
+    "/api/jobs/{id}/transactions": { post: op("Record a live-network transaction. State changes only after the indexer confirms it committed and emitted the expected event for this agreement") },
     "/api/jobs/{id}/approve": { post: op("Approve latest delivery (body: {delivery_number}) - buyer") },
     "/api/jobs/{id}/claim-timeout": { post: op("Provider claims settlement after review deadline epoch") },
     "/api/jobs/{id}/refund": { post: op("Buyer claims refund after a missed delivery or revision deadline epoch") },

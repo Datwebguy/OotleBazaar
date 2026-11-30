@@ -32,10 +32,10 @@ const TARI_TOKEN_RESOURCE = process.env.NEXT_PUBLIC_TARI_RESOURCE_ADDRESS || "re
 export const NETWORKS: Record<NetworkId, NetworkConfig> = {
   simulation: {
     id: "simulation",
-    label: "Preview ledger",
+    label: "Practice ledger",
     kind: "simulation",
     epochSecondsEstimate: 3600,
-    epochEstimateSource: "Simulation clock: 1 simulated epoch = 1 simulated hour, advanced manually in the demo. Not real time.",
+    epochEstimateSource: "Practice clock: 1 practice epoch = 1 practice hour, advanced manually inside a practice session. Not real time.",
     epochEstimateVerified: true,
     paymentAsset: { symbol: "sTARI", decimals: 6 },
   },

@@ -242,3 +242,15 @@ create table if not exists idempotency_keys (
   created_at timestamptz not null default now(),
   primary key (actor_id, key)
 );
+
+-- Practice mode: each practice session gets its own isolated group of accounts; real accounts have no group.
+alter table users add column if not exists practice_group text;
+create table if not exists auth_nonces (
+  nonce text primary key,
+  expires_at timestamptz not null,
+  used boolean not null default false
+);
+create table if not exists app_meta (key text primary key, value text not null);
+
+-- Each practice session has its own clock so one visitor fast-forwarding time never affects another.
+create table if not exists practice_clocks (group_id text primary key, epoch bigint not null default 1000);

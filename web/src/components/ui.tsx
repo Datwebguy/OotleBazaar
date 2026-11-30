@@ -33,29 +33,56 @@ export async function upload(file: File) {
 // ------------------------------------------------------------------------------------------------
 
 type User = { id: string; display_name: string };
-type Session = { actor: User | null; users: User[] };
-const SessionCtx = createContext<{ session: Session | null; setActor: (id: string) => Promise<void>; wallet: WalletInfo | null; setWallet: (w: WalletInfo | null) => void }>({
-  session: null,
-  setActor: async () => {},
-  wallet: null,
-  setWallet: () => {},
+type Persona = { id: string; display_name: string; role: "buyer" | "provider" };
+type Session = { actor: User | null; practice: boolean; personas: Persona[] };
+type Ctx = {
+  session: Session | null;
+  wallet: WalletInfo | null;
+  setWallet: (w: WalletInfo | null) => void;
+  startPractice: () => Promise<void>;
+  switchPersona: (role: "buyer" | "provider") => Promise<void>;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+};
+const SessionCtx = createContext<Ctx>({
+  session: null, wallet: null, setWallet: () => {},
+  startPractice: async () => {}, switchPersona: async () => {}, signIn: async () => {}, signOut: async () => {},
 });
 export const useSession = () => useContext(SessionCtx);
 
-export const SAMPLE_ROLES: Record<string, string> = { usr_bola: "Buyer", usr_ada: "Provider" };
+/** Signs in by proving control of the wallet's address. Nothing is sent to the network and no funds move. */
+async function signInWithSapient() {
+  const w = (globalThis as unknown as { tari?: { request: (a: { method: string; params?: unknown }) => Promise<any> } }).tari;
+  if (!w) throw new Error("No Tari wallet found. Install the Sapient extension (sapient.tari.mw) and reload, or try practice mode.");
+  try {
+    const network = String(await w.request({ method: "tari_getNetwork" }));
+    if (!/esmeralda/i.test(network)) throw new Error("Switch your wallet to the Esmeralda testnet, then try again.");
+    const caps = await w.request({ method: "tari_getCapabilities" }).catch(() => null);
+    if (caps && caps.walletOwnershipProof === false) throw new Error("This wallet cannot prove ownership of its address, so it cannot be used to sign in.");
+    const [account] = await w.request({ method: "tari_requestAccounts" });
+    const ch = await api<{ message: string }>("/api/auth/challenge", { json: {} });
+    const proof = await w.request({ method: "tari_signWalletOwnershipChallenge", params: { challenge: ch.message } });
+    await api("/api/auth/verify", { json: { message: ch.message, walletAddress: proof.walletAddress, publicNonce: proof.publicNonce, signature: proof.signature } });
+    // Remember the wallet's account so it can take part in real orders. Not needed to be signed in.
+    if (/^component_[0-9a-f]{64}$/.test(account)) await api("/api/me/wallet", { json: { network: "esmeralda", address: proof.walletAddress, account_component: account } }).catch(() => {});
+  } catch (e: any) {
+    if (e?.code === 4001) throw new Error("Sign-in was cancelled in the wallet.");
+    throw e;
+  }
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
-  const load = useCallback(() => api<Session>("/api/session").then(setSession).catch(() => setSession({ actor: null, users: [] })), []);
+  const load = useCallback(() => api<Session>("/api/session").then(setSession).catch(() => setSession({ actor: null, practice: false, personas: [] })), []);
   useEffect(() => { load(); }, [load]);
-  const setActor = async (id: string) => {
-    await api("/api/session", { json: { user_id: id } });
-    await load();
-    window.dispatchEvent(new Event("bazaar:actor"));
-  };
+  const changed = async () => { await load(); window.dispatchEvent(new Event("bazaar:actor")); };
+  const startPractice = async () => { await api("/api/session", { json: { practice: true } }); await changed(); };
+  const switchPersona = async (role: "buyer" | "provider") => { await api("/api/session", { json: { persona: role } }); await changed(); };
+  const signIn = async () => { await signInWithSapient(); await changed(); };
+  const signOut = async () => { await api("/api/auth/logout", { json: {} }); setWallet(null); await changed(); };
   return (
-    <SessionCtx.Provider value={{ session, setActor, wallet, setWallet }}>
+    <SessionCtx.Provider value={{ session, wallet, setWallet, startPractice, switchPersona, signIn, signOut }}>
       <header className="sticky top-0 z-40 border-b border-foreground/10 bg-background/75 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-4 px-4 sm:gap-10 sm:px-5">
           <Link href="/" className="flex shrink-0 items-center gap-3">
@@ -80,6 +107,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       </header>
       <StatusTicker />
+      <PracticeBar />
       <main className="mx-auto w-full max-w-[1320px] flex-1 px-5 py-12">{children}</main>
       <footer className="border-t border-border">
         <div className="mx-auto grid max-w-[1320px] gap-8 px-5 py-14 text-[13px] sm:grid-cols-4">
@@ -116,13 +144,14 @@ function Logo() {
   );
 }
 
+const LIVE_CONTRACT = !!process.env.NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS;
 const TICKER: [string, string, string][] = [
-  ["PAYMENT PROTECTION", "agreement contract tested", "READY"],
-  ["MARKETPLACE", "services open", "LIVE"],
-  ["CHECKOUT", "preview mode, no real funds", "ONLINE"],
+  ["PAYMENT CONTRACT", "tested on the Ootle engine", "READY"],
+  ["MARKETPLACE", "open to providers", "LIVE"],
+  ["REAL ORDERS", "Esmeralda testnet", LIVE_CONTRACT ? "LIVE" : "SOON"],
+  ["PRACTICE MODE", "no wallet, no funds", "ONLINE"],
   ["AI AGENTS", "can browse and order", "ONLINE"],
-  ["TARI OOTLE", "going live", "SOON"],
-  ["WALLET", "Sapient", "READY"],
+  ["WALLET", "Sapient sign-in", "READY"],
 ];
 
 function Notifications() {
@@ -184,47 +213,82 @@ function StatusTicker() {
   );
 }
 
+function PracticeBar() {
+  const { session, switchPersona, signOut } = useSession();
+  if (!session?.practice || !session.actor) return null;
+  return (
+    <div className="border-b border-amber-400/30 bg-amber-400/10">
+      <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2 text-[12.5px]">
+        <span className="font-semibold text-amber-300">Practice mode</span>
+        <span className="text-foreground/80">Nothing here is real. No wallet, no funds, and only you can see this data.</span>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="text-muted-foreground">Acting as</span>
+          {session.personas.map((p) => (
+            <button key={p.id} onClick={() => switchPersona(p.role)} className={`rounded-full border px-3 py-1 ${session.actor?.id === p.id ? "border-amber-300 bg-amber-300/20 text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>
+              {p.role === "buyer" ? "Buyer" : "Provider"}
+            </button>
+          ))}
+          <button onClick={signOut} className="ml-1 text-muted-foreground underline hover:text-foreground">Leave practice</button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SignInChoices({ onDone }: { onDone?: () => void }) {
+  const { signIn, startPractice } = useSession();
+  const [busy, setBusy] = useState<"wallet" | "practice" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = (k: "wallet" | "practice", fn: () => Promise<void>) => async () => {
+    setBusy(k); setError(null);
+    try { await fn(); onDone?.(); } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+  };
+  return (
+    <div className="space-y-3">
+      <div>
+        <button className="btn btn-primary w-full" disabled={busy !== null} onClick={run("wallet", signIn)}>
+          <Wallet className="h-4 w-4" /> {busy === "wallet" ? "Check your wallet…" : "Sign in with Sapient wallet"}
+        </button>
+        <p className="mt-1.5 text-xs text-muted-foreground">Your wallet proves the address is yours. No transaction is sent and no funds move.</p>
+      </div>
+      <div>
+        <button className="btn w-full" disabled={busy !== null} onClick={run("practice", startPractice)}>{busy === "practice" ? "Starting…" : "Try practice mode"}</button>
+        <p className="mt-1.5 text-xs text-muted-foreground">No wallet or sign-up. You get a private buyer and provider to try the full flow. Nothing is real.</p>
+      </div>
+      {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function AccountMenu() {
-  const { session, setActor, wallet, setWallet } = useSession();
-  const [walletError, setWalletError] = useState<string | null>(null);
+  const { session, signOut, wallet, setWallet } = useSession();
+  const [open, setOpen] = useState(false);
   const actor = session?.actor;
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger data-testid="account-menu" className={`btn !px-2.5 sm:!px-4 ${actor ? "!normal-case !tracking-normal" : "btn-primary"}`}>
         {actor ? <><Avatar name={actor.display_name} /> <span className="hidden sm:inline">{actor.display_name}</span><ChevronDown className="h-4 w-4 opacity-60" /></> : <>Sign in</>}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-2 glass">
-        <DropdownMenuGroup>
-        <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">Wallet</DropdownMenuLabel>
-        {wallet ? (
-          <div className="mx-1 mb-2 rounded-lg border border-border p-3 text-sm">
-            <div className="flex items-center justify-between"><span className="flex items-center gap-2 font-medium"><Wallet className="h-4 w-4 text-primary" /> Sapient connected</span><span className="text-xs text-muted-foreground">{wallet.network}</span></div>
-            <code className="mono mt-1 block break-all text-xs text-muted-foreground">{wallet.address}</code>
-            <button className="mt-1 text-xs text-primary hover:underline" onClick={() => setWallet(null)}>Disconnect</button>
-          </div>
+      <DropdownMenuContent align="end" className="w-80 p-3 glass">
+        {!actor ? (
+          <SignInChoices onDone={() => setOpen(false)} />
         ) : (
-          <div className="px-1 pb-2">
-            <button className="btn w-full" onClick={async () => { setWalletError(null); try { setWallet(await connectWallet()); } catch (err) { setWalletError((err as Error).message); } }}>
-              <Wallet className="h-4 w-4" /> Connect Sapient wallet
-            </button>
-            {walletError && <p className="mt-1.5 text-xs text-red-400">{walletError}</p>}
-          </div>
+          <>
+            {session?.practice ? (
+              <p className="px-1 pb-2 text-xs text-muted-foreground">You are in practice mode. Nothing is real.</p>
+            ) : wallet ? (
+              <div className="mb-2 rounded-lg border border-border p-3 text-sm">
+                <span className="flex items-center gap-2 font-medium"><Wallet className="h-4 w-4 text-primary" /> Wallet connected</span>
+                <code className="mono mt-1 block break-all text-xs text-muted-foreground">{wallet.address}</code>
+                <button className="mt-1 text-xs text-primary hover:underline" onClick={() => setWallet(null)}>Disconnect</button>
+              </div>
+            ) : null}
+            {!session?.practice && (
+              <DropdownMenuItem onClick={() => { window.location.href = "/settings"; }} className="flex cursor-pointer items-center gap-2 py-2"><Settings className="h-4 w-4" /> Profile and payout wallet</DropdownMenuItem>
+            )}
+            <DropdownMenuItem onClick={() => signOut()} className="flex cursor-pointer items-center gap-2 py-2">{session?.practice ? "Leave practice mode" : "Sign out"}</DropdownMenuItem>
+          </>
         )}
-        </DropdownMenuGroup>
-        {actor && (
-          <DropdownMenuItem onClick={() => { window.location.href = "/settings"; }} className="flex cursor-pointer items-center gap-2 py-2"><Settings className="h-4 w-4" /> Profile and payout wallet</DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-        <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">Try it with a sample account</DropdownMenuLabel>
-        {session?.users.filter((u) => SAMPLE_ROLES[u.id]).map((u) => (
-          <DropdownMenuItem key={u.id} onClick={() => setActor(u.id)} className={`flex cursor-pointer items-center gap-2.5 py-2 ${actor?.id === u.id ? "bg-foreground/[0.05]" : ""}`}>
-            <Avatar name={u.display_name} /> <span className="flex-1">{u.display_name}</span>
-            <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">{SAMPLE_ROLES[u.id]}</span>
-            {actor?.id === u.id && <Check className="h-4 w-4 text-primary" />}
-          </DropdownMenuItem>
-        ))}
-        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -382,15 +446,33 @@ export function Details({ title, children }: { title: string; children: ReactNod
 }
 
 export function NeedActor({ purpose = "continue" }: { purpose?: string }) {
-  const { session, setActor } = useSession();
+  const { session } = useSession();
   if (session?.actor) return null;
   return (
-    <div className="card p-5 text-sm space-y-3">
+    <div className="card max-w-md space-y-3 p-5 text-sm">
       <p className="font-medium">Sign in to {purpose}.</p>
-      <div className="flex flex-wrap gap-2">
-        {session?.users.filter((u) => SAMPLE_ROLES[u.id]).map((u) => (
-          <button key={u.id} className="btn" onClick={() => setActor(u.id)}><Avatar name={u.display_name} /> {u.display_name} <span className="text-muted-foreground text-xs">{SAMPLE_ROLES[u.id]}</span></button>
-        ))}
+      <SignInChoices />
+    </div>
+  );
+}
+
+/** Shown when nobody has published anything yet (or, in practice mode, you have not published your first practice listing). */
+export function EmptyMarketplace() {
+  const { session, startPractice } = useSession();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="card mx-auto max-w-xl space-y-4 p-8 text-center">
+      <h2 className="text-2xl">{session?.practice ? "Your practice marketplace is empty" : "No services have been published yet"}</h2>
+      <p className="text-sm text-muted-foreground">
+        {session?.practice
+          ? "Switch to the practice provider, publish a listing, then switch back to the buyer to hire it. Everything stays private to you."
+          : "Listings come from real providers. Be the first to publish one, or try the whole flow in practice mode with no wallet or sign-up."}
+      </p>
+      <div className="flex flex-wrap justify-center gap-3">
+        <Link href="/publish" className="btn btn-primary">Publish a service</Link>
+        {!session?.practice && (
+          <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await startPractice(); window.location.href = "/publish"; } finally { setBusy(false); } }}>Try practice mode</button>
+        )}
       </div>
     </div>
   );

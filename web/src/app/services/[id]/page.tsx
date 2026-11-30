@@ -138,7 +138,7 @@ function Checkout({ svc }: { svc: Svc }) {
   const set = (k: string, v: unknown) => { setInputs((p) => ({ ...p, [k]: v })); setPrepared(null); };
   const prepare = async () => {
     setBusy(true); setError(null);
-    try { setPrepared(await api<Prepared>("/api/jobs/prepare", { json: { service_id: svc.service_id, version: svc.version, inputs, network: "simulation" } })); }
+    try { setPrepared(await api<Prepared>("/api/jobs/prepare", { json: { service_id: svc.service_id, version: svc.version, inputs } })); }
     catch (e) { setError(e as ApiError); } finally { setBusy(false); }
   };
   const confirm = async () => {
@@ -174,9 +174,9 @@ function Checkout({ svc }: { svc: Svc }) {
           </div>
         </details>
         <ErrorBox error={error} />
-        <button className="btn btn-primary w-full justify-center !py-2.5" disabled={busy} onClick={confirm}>Agree and pay {money(a.price.amount, a.price.asset_id)}</button>
+        <button className="btn btn-primary w-full justify-center !py-2.5" disabled={busy} onClick={confirm}>{session.practice ? `Agree and pay ${money(a.price.amount, a.price.asset_id)}` : "Agree and continue to payment"}</button>
         <button className="btn w-full justify-center" disabled={busy} onClick={() => setPrepared(null)}>Back</button>
-        <p className="text-xs text-muted-foreground text-center">Preview ledger. No real funds move.</p>
+        <p className="text-xs text-muted-foreground text-center">{session.practice ? "Practice mode. No real funds move." : "Next you approve the payment in your wallet. It is held by the agreement contract until the work is settled."}</p>
       </div>
     );
   }
