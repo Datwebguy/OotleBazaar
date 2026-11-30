@@ -6,7 +6,7 @@ J=$(mktemp); trap 'rm -f $J' EXIT
 c(){ curl -sS -b "$J" -c "$J" -H 'content-type: application/json' "$@"; }
 py(){ python3 -c "import sys,json;d=json.load(sys.stdin);$1"; }
 c -X POST $BASE/api/session -d '{"user_id":"usr_bola"}' >/dev/null
-SID=$(c "$BASE/api/services?q=csv" | py "print(d['results'][0]['service_id'])"); echo "service $SID"
+SID=$(c "$BASE/api/services?q=csv" | py "print([r for r in d['results'] if r['name'].startswith('CSV')][0]['service_id'])"); echo "service $SID"
 TMP=$(mktemp --suffix=.csv); printf 'id,email\n1, A@X.COM \n' > $TMP
 F=$(curl -sS -b "$J" -F "file=@$TMP;type=text/csv" $BASE/api/files); echo "uploaded sha256 $(echo "$F" | py "print(d['sha256'])")"
 INPUTS=$(python3 -c "import json,sys;f=json.loads(sys.argv[1]);print(json.dumps({'source_csv':f,'target_schema':'id:integer\nemail:email','cleaning_rules':'trim','row_removal_policy':'never_remove'}))" "$F")

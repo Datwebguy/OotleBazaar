@@ -38,7 +38,7 @@ beforeAll(async () => {
   await sql.unsafe("drop schema public cascade; create schema public;");
   await B.init();
   const r = await B.searchServices({ q: "csv" });
-  serviceId = r.results[0].service_id;
+  serviceId = r.results.find((x) => x.name === CSV_CLEANING_SPEC.name)!.service_id;
 });
 
 describe("services", () => {
@@ -48,6 +48,7 @@ describe("services", () => {
     expect(s.specification.name).toBe(CSV_CLEANING_SPEC.name);
     expect(s.specification_hash).toMatch(/^[0-9a-f]{64}$/);
     expect((await B.searchServices({ category: "data-services" })).results.length).toBe(1);
+    expect((await B.searchServices({})).results.length).toBe(5); // CSV service + four sample listings in other categories
     expect((await B.searchServices({ q: "plumbing" })).results.length).toBe(0);
   });
 
