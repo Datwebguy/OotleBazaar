@@ -1,11 +1,37 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense } from "react";
-import { useCallback, useEffect, useState } from "react";
-import { api, upload, money, Hash, Section, Status, ErrorBox, ApiError, EpochDeadline, NeedActor, useActorReload, useSession } from "@/components/ui";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { fieldLabel, api, upload, money, Hash, Section, Details, Status, ErrorBox, ApiError, Deadline, NeedActor, useActorReload, useSession, Avatar, EVENT_LABEL, epochToDate } from "@/components/ui";
 
 type Job = any;
+
+export default function Page() {
+  return <Suspense fallback={<p className="text-muted">Loading…</p>}><JobPage /></Suspense>;
+}
+
+function nextStep(job: Job): { title: string; body: string } {
+  const c = job.contract, role = job.viewer_role, e = job.current_epoch;
+  if (!c) return { title: "Awaiting payment", body: "" };
+  switch (c.state) {
+    case "Funded":
+      if (e > c.delivery_deadline) return role === "buyer" ? { title: "The delivery deadline passed", body: "Nothing was delivered in time. You can claim a full refund." } : { title: "The delivery deadline passed", body: "Delivery is closed. The buyer can claim a refund." };
+      return role === "buyer" ? { title: "Your payment is secured", body: "The provider is working on your order. You'll review the delivery against the checklist." } : { title: "New order: ready to start", body: "Payment is held in the agreement. Deliver before the deadline to get paid on approval." };
+    case "Delivered":
+      if (e > c.review_deadline) return role === "provider" ? { title: "The review window ended", body: "The buyer did not respond in time. You can claim payment now." } : { title: "Your review window ended", body: "The provider can now claim payment." };
+      return role === "buyer" ? { title: "Delivery ready for your review", body: "Check each item on the checklist, then approve or request your revision." } : { title: "Delivered. Waiting for the buyer.", body: "If the buyer does not respond before the review deadline, you can claim payment." };
+    case "RevisionRequested":
+      if (e > c.revision_deadline) return role === "buyer" ? { title: "The revision deadline passed", body: "No revised delivery arrived. You can claim a full refund." } : { title: "The revision deadline passed", body: "The buyer can claim a refund." };
+      return role === "provider" ? { title: "The buyer requested a revision", body: "Read their notes and submit a revised delivery before the deadline." } : { title: "Revision requested", body: "The provider is preparing a revised delivery." };
+    case "Released":
+      return { title: "Order complete", body: "The buyer approved the delivery and payment was released to the provider." };
+    case "TimeoutSettled":
+      return { title: "Order complete: review window ended", body: "The buyer did not review in time, so the provider claimed payment. This is not recorded as an approval." };
+    case "Refunded":
+      return { title: "Refunded", body: "The provider missed the deadline. The full payment was returned to the buyer." };
+  }
+  return { title: c.state, body: "" };
+}
 
 function JobPage() {
   const { id } = useParams<{ id: string }>();
@@ -15,124 +41,138 @@ function JobPage() {
   const load = useCallback(() => { api<Job>(`/api/jobs/${id}`).then((j) => { setJob(j); setError(null); }).catch((e) => { setJob(null); setError(e); }); }, [id]);
   useEffect(() => { if (session?.actor) load(); }, [session?.actor, load]);
   useActorReload(load);
-  if (!session?.actor) return <NeedActor />;
+  if (!session?.actor) return <NeedActor purpose="view this order" />;
   if (error && !job) return <ErrorBox error={error} />;
   if (!job) return <p className="text-muted">Loading…</p>;
 
   const c = job.contract;
   const role = job.viewer_role as "buyer" | "provider";
+  const other = role === "buyer" ? job.provider : job.buyer;
+  const step = nextStep(job);
+  const terminal = ["Released", "TimeoutSettled", "Refunded"].includes(c?.state);
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+    <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
       <div className="space-y-5 min-w-0">
         <div>
-          <p className="text-sm text-muted">Job <code className="mono">{job.job_id}</code> · you are the <strong>{role}</strong></p>
-          <h1 className="text-2xl font-bold mt-1">{job.service.name} <span className="text-muted text-lg">v{job.service.version}</span></h1>
+          <Link href="/jobs" className="text-sm text-muted hover:underline">← My orders</Link>
           <div className="flex flex-wrap items-center gap-3 mt-2">
-            <Status value={job.status} />
-            {job.derived_status !== c?.state && <span className="text-sm text-warn-ink bg-warn-bg rounded px-2 py-0.5">{job.derived_status}</span>}
-            <span className="text-sm text-muted">{job.buyer.display_name} → {job.provider.display_name}</span>
+            <h1 className="text-2xl font-bold tracking-tight">{job.service.name}</h1>
+            <Status value={job.status} role={role} />
           </div>
+          <p className="text-sm text-muted mt-1 flex items-center gap-2"><Avatar name={other.display_name} size={20} /> {role === "buyer" ? "Provider" : "Buyer"}: {other.display_name}</p>
         </div>
 
-        <Actions job={job} role={role} onDone={load} />
+        <div className={`rounded-xl p-5 ${terminal ? "bg-panel border border-line" : "bg-accent text-accent-ink"}`}>
+          <h2 className="font-semibold text-lg">{step.title}</h2>
+          <p className={`text-sm mt-1 ${terminal ? "text-muted" : "opacity-90"}`}>{step.body}</p>
+          {job.completion_record_id && <Link href={`/records/${job.completion_record_id}`} className="btn mt-3">View completion record</Link>}
+        </div>
 
-        <Section title="Deliveries and evidence">
-          {job.deliveries.length === 0 && <p className="text-sm text-muted">No delivery yet.</p>}
+        {!terminal && <Actions job={job} role={role} onDone={load} />}
+
+        <Section title="Deliveries">
+          {job.deliveries.length === 0 && <p className="text-sm text-muted">Nothing delivered yet.</p>}
           <ol className="space-y-4">
             {job.deliveries.map((d: any) => (
-              <li key={d.id} className="border-l-2 border-accent pl-3">
-                <div className="text-sm font-semibold">Delivery {d.delivery_number} <span className="text-muted font-normal">at epoch {d.submitted_epoch}</span></div>
-                <p className="text-sm mt-1 whitespace-pre-wrap">{d.description}</p>
-                <ul className="mt-2 space-y-1 text-sm">
+              <li key={d.id} className="rounded-lg border border-line p-4">
+                <div className="flex justify-between text-sm">
+                  <span className="font-semibold">{d.delivery_number === 1 ? "Delivery" : `Revised delivery`}</span>
+                  <span className="text-muted">{new Date(d.submitted_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                </div>
+                <p className="text-sm mt-2 whitespace-pre-wrap">{d.description}</p>
+                <ul className="mt-3 space-y-2">
                   {d.evidence.map((e: any) => (
-                    <li key={e.file_id} className="flex flex-wrap items-center gap-2">
-                      <code className="mono text-xs">{e.output_name}</code>
-                      <a className="underline" href={e.url}>{e.metadata?.file_name ?? "download"}</a>
-                      <Hash value={e.sha256} label="sha256" />
+                    <li key={e.file_id} className="flex flex-wrap items-center gap-2 text-sm rounded-md bg-bg px-3 py-2">
+                      <span>📄</span>
+                      <a className="font-medium underline" href={e.url}>{e.metadata?.file_name ?? "Download"}</a>
+                      <span className="text-xs text-muted">{fieldLabel(e.output_name)}</span>
+                      <span className="ml-auto"><Hash value={e.sha256} label="fingerprint" /></span>
                     </li>
                   ))}
                 </ul>
-                <div className="text-xs mt-1"><Hash value={d.evidence_commitment} label="evidence commitment (recorded by contract)" /></div>
               </li>
             ))}
           </ol>
           {job.revision && (
-            <div className="mt-4 rounded bg-warn-bg text-warn-ink p-3 text-sm">
-              <strong>Revision requested</strong> on delivery {job.revision.delivery_number} at epoch {job.revision.requested_epoch}: {job.revision.reason}
-              <div className="text-xs mt-1">Unmet criteria: {job.revision.unmet_criteria.join(", ")} · redeliver by epoch {job.revision.revision_deadline_epoch}</div>
+            <div className="mt-4 rounded-lg bg-warn-bg text-warn-ink p-4 text-sm">
+              <strong>Revision requested:</strong> {job.revision.reason}
+              <div className="text-xs mt-1">Not met: {job.revision.unmet_criteria.map((id: string) => job.acceptance_criteria.find((a: any) => a.criterion_id === id)?.description ?? id).join("; ")}</div>
             </div>
           )}
         </Section>
 
-        <Section title="Acceptance criteria">
-          <ul className="text-sm space-y-1">
-            {job.acceptance_criteria.map((a: any) => <li key={a.criterion_id}><code className="mono text-xs text-muted">{a.criterion_id}</code> {a.description}</li>)}
+        <Section title="Acceptance checklist">
+          <ul className="space-y-2">
+            {job.acceptance_criteria.map((a: any) => (
+              <li key={a.criterion_id} className="flex gap-3 text-sm"><span className="mt-0.5 h-4 w-4 rounded border border-line shrink-0" /> <span>{a.description}<span className="block text-xs text-muted">How to check: {a.validation_method}</span></span></li>
+            ))}
           </ul>
         </Section>
 
-        <Section title="History">
-          <ol className="text-sm space-y-2">
+        <Section title="Activity">
+          <ol className="relative border-l border-line ml-2 space-y-4">
             {job.events.map((e: any, i: number) => (
-              <li key={i} className="flex flex-wrap gap-x-3 gap-y-0.5">
-                <span className="mono text-xs text-muted w-20">{e.epoch != null ? `epoch ${e.epoch}` : ""}</span>
-                <span className="font-medium">{e.event_type}</span>
-                {e.previous_status && <span className="text-muted">{e.previous_status} → {e.new_status}</span>}
-                {e.actor_kind === "agent" && <span className="text-xs rounded bg-bg px-1.5">via agent</span>}
-                {e.transaction_id && <Hash value={e.transaction_id} label="tx" />}
+              <li key={i} className="ml-4">
+                <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-accent" />
+                <div className="text-sm font-medium">{EVENT_LABEL[e.event_type] ?? e.event_type}{e.actor_kind === "agent" && <span className="ml-2 text-xs rounded bg-bg px-1.5 py-0.5 font-normal">by AI agent</span>}</div>
+                <div className="text-xs text-muted">{new Date(e.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
               </li>
             ))}
           </ol>
         </Section>
 
-        <Section title="Your inputs (private to buyer and provider)">
-          <pre className="mono text-xs overflow-auto max-h-60 p-3 rounded bg-bg">{JSON.stringify(job.inputs, null, 2)}</pre>
-        </Section>
+        <Details title="Your order details (private to you and the other party)">
+          <dl className="text-sm space-y-2">
+            {Object.entries(job.inputs).map(([k, v]: [string, any]) => (
+              <div key={k}><dt className="text-xs text-muted">{fieldLabel(k)}</dt>
+                <dd>{v && typeof v === "object" && v.url ? <a className="underline" href={v.url}>📄 {v.file_name}</a> : <span className="whitespace-pre-wrap">{String(v).replace(/_/g, " ")}</span>}</dd></div>
+            ))}
+          </dl>
+        </Details>
       </div>
 
       <aside className="space-y-4">
-        <Section title="Agreement">
-          <dl className="text-sm space-y-1.5">
-            <div className="flex justify-between"><dt className="text-muted">Amount</dt><dd className="font-semibold">{money(job.amount, job.asset_id)}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted">Network</dt><dd>{job.network_label}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Agreement</dt><dd><Hash value={job.agreement_hash} /></dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Spec v{job.service.version}</dt><dd><Hash value={job.service.specification_hash} /></dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Component</dt><dd><Hash value={job.contract_component_address} /></dd></div>
+        <Section title="Order summary">
+          <dl className="text-sm space-y-2">
+            <div className="flex justify-between"><dt className="text-muted">Price</dt><dd className="font-semibold">{money(job.amount, job.asset_id)}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Payment</dt><dd>{c?.vault !== "0" ? "Held in agreement" : c?.paid_to === "provider" ? "Paid to provider" : "Returned to buyer"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Revisions used</dt><dd>{c?.revisions_used ?? 0} of {job.max_revisions}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-muted">Listing</dt><dd><Link className="underline" href={`/services/${job.service.service_id}?version=${job.service.version}`}>version {job.service.version}</Link></dd></div>
           </dl>
         </Section>
-        {c && (
-          <Section title="Contract state" aside={<span className="mono text-xs">{c.state}</span>}>
-            <div className="text-sm mb-2">Vault: <strong>{money(c.vault, job.asset_id)}</strong>{c.paid_to && <span className="text-muted"> · paid to {c.paid_to}</span>}</div>
-            <EpochDeadline label="Delivery deadline" epoch={c.delivery_deadline} current={job.current_epoch} network={job.network} />
-            <EpochDeadline label="Review deadline" epoch={c.review_deadline} current={job.current_epoch} network={job.network} />
-            <EpochDeadline label="Revision deadline" epoch={c.revision_deadline} current={job.current_epoch} network={job.network} />
-            <p className="text-xs text-muted mt-2">Revisions used {c.revisions_used}/{job.max_revisions}. You can act while the epoch is at or before a deadline; the other party&apos;s claim opens the epoch after.</p>
+        {c && !terminal && (
+          <Section title="Deadlines">
+            {c.state === "Funded" && <Deadline label="Delivery due" epoch={c.delivery_deadline} current={job.current_epoch} network={job.network} />}
+            {c.state === "Delivered" && <Deadline label="Buyer review ends" epoch={c.review_deadline} current={job.current_epoch} network={job.network} />}
+            {c.state === "RevisionRequested" && <Deadline label="Revised delivery due" epoch={c.revision_deadline} current={job.current_epoch} network={job.network} />}
+            <p className="text-xs text-muted mt-2">You can act up to and including the deadline. The other party&apos;s claim opens right after it.</p>
           </Section>
         )}
-        {job.simulated && <SimClock epoch={job.current_epoch} onChange={load} />}
-        {job.completion_record_id && (
-          <Link href={`/records/${job.completion_record_id}`} className="btn btn-primary w-full justify-center">View completion record</Link>
-        )}
-        <Section title="Transactions">
-          <ul className="text-xs space-y-1">
-            {job.transactions.map((t: any) => (
-              <li key={t.transaction_id} className="flex justify-between gap-2"><span>{t.transaction_type}</span><span className="text-muted">{t.status}</span><Hash value={t.transaction_id} /></li>
-            ))}
-          </ul>
-        </Section>
+        {job.simulated && !terminal && <PreviewClock epoch={job.current_epoch} onChange={load} />}
+        <Details title="Verification details">
+          <dl className="text-xs space-y-2">
+            <div><dt className="text-muted">Agreement fingerprint</dt><dd><Hash value={job.agreement_hash} /></dd></div>
+            <div><dt className="text-muted">Listing v{job.service.version} fingerprint</dt><dd><Hash value={job.service.specification_hash} /></dd></div>
+            <div><dt className="text-muted">Agreement contract</dt><dd><Hash value={job.contract_component_address} /></dd></div>
+            {c && <div><dt className="text-muted">On-chain deadlines (epochs)</dt><dd className="mono">delivery {c.delivery_deadline}{c.review_deadline ? ` · review ${c.review_deadline}` : ""}{c.revision_deadline ? ` · revision ${c.revision_deadline}` : ""} · now {job.current_epoch}</dd></div>}
+            <div><dt className="text-muted">Ledger references ({job.network_label})</dt>
+              <dd className="space-y-1">{job.transactions.map((t: any) => <div key={t.transaction_id} className="flex justify-between gap-2"><span>{t.transaction_type.replace(/_/g, " ")}</span><Hash value={t.transaction_id} /></div>)}</dd></div>
+          </dl>
+        </Details>
       </aside>
     </div>
   );
 }
 
-function SimClock({ epoch, onChange }: { epoch: number; onChange: () => void }) {
+function PreviewClock({ epoch, onChange }: { epoch: number; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const adv = async (n: number) => { setBusy(true); try { await api("/api/sim/clock", { json: { epochs: n } }); onChange(); } finally { setBusy(false); } };
   return (
     <div className="card p-4 text-sm">
-      <div className="flex justify-between items-baseline"><span className="font-semibold">Simulation clock</span><span className="mono">epoch {epoch}</span></div>
-      <p className="text-xs text-muted mt-1">1 simulated epoch = 1 simulated hour. Advance time to try deadline paths. Shared by every demo job.</p>
+      <div className="font-semibold">Preview: fast-forward time</div>
+      <p className="text-xs text-muted mt-1">Skip ahead to see what happens when a deadline passes. Preview orders only. Now: {epochToDate(epoch, epoch).toLocaleDateString()}.</p>
       <div className="flex flex-wrap gap-2 mt-2">
-        {[1, 24, 49, 169].map((n) => <button key={n} className="btn !py-1 !px-2" disabled={busy} onClick={() => adv(n)}>+{n}</button>)}
+        {[["1 day", 24], ["2 days", 49], ["3 days", 73], ["7 days", 169]].map(([l, n]) => <button key={l} className="btn !py-1 !px-2.5" disabled={busy} onClick={() => adv(n as number)}>+{l}</button>)}
       </div>
     </div>
   );
@@ -145,61 +185,40 @@ function Actions({ job, role, onDone }: { job: any; role: "buyer" | "provider"; 
     setBusy(true); setError(null);
     try { await api(`/api/jobs/${job.job_id}/${path}`, { json: body }); onDone(); } catch (e) { setError(e as ApiError); } finally { setBusy(false); }
   };
-  const c = job.contract;
-  if (!c) return null;
-  const e = job.current_epoch;
-  const terminal = ["Released", "TimeoutSettled", "Refunded"].includes(c.state);
-  if (terminal) {
-    const text = c.state === "Released" ? "The buyer approved the delivery. Payment was released to the provider." : c.state === "TimeoutSettled" ? "The review period ended without buyer action. The provider claimed settlement. This is not a buyer approval." : "The delivery deadline passed without delivery. The buyer was refunded.";
-    return <div className="card p-4 text-sm"><strong>Settled.</strong> {text}</div>;
-  }
-
-  return (
-    <Section title="What you can do now">
-      <div className="space-y-4">
-        {role === "provider" && (c.state === "Funded" || c.state === "RevisionRequested") && (
-          (c.state === "Funded" ? e <= c.delivery_deadline : e <= c.revision_deadline)
-            ? <DeliveryForm job={job} busy={busy} onSubmit={(body) => run("deliveries", body)} />
-            : <p className="text-sm">The {c.state === "Funded" ? "delivery" : "revision"} deadline has passed. Delivery is closed; the buyer may claim a refund.</p>
-        )}
-        {role === "provider" && c.state === "Delivered" && (
-          e > c.review_deadline
-            ? <button className="btn btn-primary" disabled={busy} onClick={() => run("claim-timeout")}>Claim timeout settlement</button>
-            : <p className="text-sm text-muted">Waiting for the buyer to review. If they take no action by epoch {c.review_deadline}, you can claim settlement from epoch {c.review_deadline + 1}.</p>
-        )}
-        {role === "buyer" && c.state === "Delivered" && (e <= c.review_deadline
-          ? <ReviewForm job={job} busy={busy} onApprove={() => run("approve", { delivery_number: c.delivery_number })} onRevise={(b) => run("revisions", b)} />
-          : <p className="text-sm">Your review period ended at epoch {c.review_deadline}. The provider may now claim timeout settlement.</p>)}
-        {role === "buyer" && (c.state === "Funded" || c.state === "RevisionRequested") && (
-          (c.state === "Funded" ? e > c.delivery_deadline : e > c.revision_deadline)
-            ? <button className="btn btn-primary" disabled={busy} onClick={() => run("refund")}>Claim refund</button>
-            : <p className="text-sm text-muted">Waiting for the provider to {c.state === "Funded" ? "deliver" : "redeliver"}. If nothing arrives by epoch {c.state === "Funded" ? c.delivery_deadline : c.revision_deadline}, you can claim a refund from the epoch after.</p>
-        )}
-        <ErrorBox error={error} />
-      </div>
-    </Section>
-  );
+  const c = job.contract, e = job.current_epoch;
+  let content: React.ReactNode = null;
+  if (role === "provider" && (c.state === "Funded" || c.state === "RevisionRequested") && (c.state === "Funded" ? e <= c.delivery_deadline : e <= c.revision_deadline))
+    content = <DeliveryForm job={job} busy={busy} onSubmit={(b) => run("deliveries", b)} />;
+  else if (role === "provider" && c.state === "Delivered" && e > c.review_deadline)
+    content = <button className="btn btn-primary" disabled={busy} onClick={() => run("claim-timeout")}>Claim payment</button>;
+  else if (role === "buyer" && c.state === "Delivered" && e <= c.review_deadline)
+    content = <ReviewForm job={job} busy={busy} onApprove={() => run("approve", { delivery_number: c.delivery_number })} onRevise={(b) => run("revisions", b)} />;
+  else if (role === "buyer" && ((c.state === "Funded" && e > c.delivery_deadline) || (c.state === "RevisionRequested" && e > c.revision_deadline)))
+    content = <button className="btn btn-primary" disabled={busy} onClick={() => run("refund")}>Claim full refund</button>;
+  if (!content) return null;
+  return <Section title={role === "buyer" ? "Your action" : "Your action"}><div className="space-y-3">{content}<ErrorBox error={error} /></div></Section>;
 }
 
 function DeliveryForm({ job, busy, onSubmit }: { job: any; busy: boolean; onSubmit: (b: unknown) => void }) {
   const [description, setDescription] = useState("");
-  const [files, setFiles] = useState<Record<string, { id: string; sha256: string; file_name: string }>>({});
+  const [files, setFiles] = useState<Record<string, { id: string; file_name: string; size_bytes: number }>>({});
   const [err, setErr] = useState<ApiError | null>(null);
-  const specOutputs: { name: string; description: string; format: string }[] = job.outputs;
+  const outputs: { name: string; description: string; format: string }[] = job.outputs;
   return (
-    <form className="space-y-3" onSubmit={(ev) => { ev.preventDefault(); onSubmit({ description, outputs: Object.entries(files).map(([output_name, f]) => ({ output_name, file_id: f.id })) }); }}>
-      <p className="text-sm">Upload the outputs. Each file is hashed (SHA-256) on upload, and the evidence commitment is recorded by the contract.</p>
-      {specOutputs.map(({ name: o, description, format }) => (
-        <div key={o}>
-          <label className="label">{o.replace(/_/g, " ")}</label>
-          <input type="file" className="text-sm" accept=".csv,.md,.txt,.json" onChange={async (ev) => { const f = ev.target.files?.[0]; if (!f) return; try { const u = await upload(f); setFiles((p) => ({ ...p, [o]: u })); } catch (x) { setErr(x as ApiError); } }} />
-          <p className="text-xs text-muted mt-1">{description} Format: {format}</p>
-          {files[o] && <div className="text-xs mt-1"><Hash value={files[o].sha256} label="sha256" /></div>}
+    <form className="space-y-4" onSubmit={(ev) => { ev.preventDefault(); onSubmit({ description, outputs: Object.entries(files).map(([output_name, f]) => ({ output_name, file_id: f.id })) }); }}>
+      {outputs.map(({ name, description: d, format }) => (
+        <div key={name}>
+          <p className="text-sm font-medium">{fieldLabel(name)}</p>
+          <p className="text-xs text-muted mb-1">{d} {format}</p>
+          <label className="block rounded-lg border border-dashed border-line p-3 text-sm cursor-pointer hover:border-accent">
+            <input type="file" className="sr-only" accept=".csv,.md,.txt,.json" onChange={async (ev) => { const f = ev.target.files?.[0]; if (!f) return; try { const u = await upload(f); setFiles((p) => ({ ...p, [name]: u })); } catch (x) { setErr(x as ApiError); } }} />
+            {files[name] ? <span>📄 {files[name].file_name} <span className="text-muted">· uploaded</span></span> : <span className="text-muted">Choose a file…</span>}
+          </label>
         </div>
       ))}
       <div>
-        <label className="label">Delivery notes</label>
-        <textarea className="input" rows={3} value={description} onChange={(ev) => setDescription(ev.target.value)} placeholder="What you did and how it meets each criterion" />
+        <p className="text-sm font-medium">Notes for the buyer</p>
+        <textarea className="input mt-1" rows={3} value={description} onChange={(ev) => setDescription(ev.target.value)} placeholder="What you did and how it meets each checklist item" />
       </div>
       <ErrorBox error={err} />
       <button className="btn btn-primary" disabled={busy || !description || !Object.keys(files).length}>Submit delivery</button>
@@ -212,35 +231,31 @@ function ReviewForm({ job, busy, onApprove, onRevise }: { job: any; busy: boolea
   const [reason, setReason] = useState("");
   const [unmet, setUnmet] = useState<string[]>([]);
   const canRevise = job.contract.revisions_used < job.max_revisions;
-  return (
-    <div className="space-y-3">
-      <p className="text-sm">Check delivery {job.contract.delivery_number} against each acceptance criterion. Download the files: their SHA-256 must match the hashes shown.</p>
-      {!revising ? (
+  if (!revising)
+    return (
+      <div className="space-y-3">
+        <p className="text-sm">Download the files and check them against the checklist below.</p>
         <div className="flex flex-wrap gap-2">
           <button className="btn btn-primary" disabled={busy} onClick={onApprove}>Approve and release payment</button>
-          {canRevise ? <button className="btn" disabled={busy} onClick={() => setRevising(true)}>Request revision</button> : <span className="text-sm text-muted self-center">No revisions remaining.</span>}
+          {canRevise ? <button className="btn" disabled={busy} onClick={() => setRevising(true)}>Request a revision</button> : <span className="text-sm text-muted self-center">Your revision has been used.</span>}
         </div>
-      ) : (
-        <form className="space-y-2" onSubmit={(ev) => { ev.preventDefault(); onRevise({ reason, unmet_criteria: unmet }); }}>
-          <p className="label">Which criteria are not met?</p>
-          {job.acceptance_criteria.map((a: any) => (
-            <label key={a.criterion_id} className="flex gap-2 text-sm items-start">
-              <input type="checkbox" checked={unmet.includes(a.criterion_id)} onChange={(ev) => setUnmet((p) => ev.target.checked ? [...p, a.criterion_id] : p.filter((x) => x !== a.criterion_id))} />
-              <span>{a.description}</span>
-            </label>
-          ))}
-          <textarea className="input" rows={3} value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Explain what needs to change" />
-          <p className="text-xs text-muted">This uses your one revision. It is not a refund and does not settle the agreement.</p>
-          <div className="flex gap-2">
-            <button className="btn btn-primary" disabled={busy || !reason || !unmet.length}>Send revision request</button>
-            <button type="button" className="btn" onClick={() => setRevising(false)}>Cancel</button>
-          </div>
-        </form>
-      )}
-    </div>
+      </div>
+    );
+  return (
+    <form className="space-y-3" onSubmit={(ev) => { ev.preventDefault(); onRevise({ reason, unmet_criteria: unmet }); }}>
+      <p className="text-sm font-medium">Which checklist items are not met?</p>
+      {job.acceptance_criteria.map((a: any) => (
+        <label key={a.criterion_id} className="flex gap-2 text-sm items-start">
+          <input type="checkbox" className="mt-1" checked={unmet.includes(a.criterion_id)} onChange={(ev) => setUnmet((p) => ev.target.checked ? [...p, a.criterion_id] : p.filter((x) => x !== a.criterion_id))} />
+          <span>{a.description}</span>
+        </label>
+      ))}
+      <textarea className="input" rows={3} value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Explain what needs to change" />
+      <p className="text-xs text-muted">This uses your one included revision. It is not a refund.</p>
+      <div className="flex gap-2">
+        <button className="btn btn-primary" disabled={busy || !reason || !unmet.length}>Send revision request</button>
+        <button type="button" className="btn" onClick={() => setRevising(false)}>Cancel</button>
+      </div>
+    </form>
   );
-}
-
-export default function Page() {
-  return <Suspense fallback={<p className="text-muted">Loading…</p>}><JobPage /></Suspense>;
 }

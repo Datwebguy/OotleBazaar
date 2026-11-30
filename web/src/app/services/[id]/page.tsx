@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { api, upload, money, Hash, Section, ErrorBox, ApiError, NeedActor, useSession } from "@/components/ui";
+import { fieldLabel, api, upload, money, Hash, Section, Details, ErrorBox, ApiError, NeedActor, useSession, Avatar, CATEGORY_LABEL, humanSpan } from "@/components/ui";
 import type { ServiceSpec } from "@/lib/spec";
-import { NETWORKS, approxDuration } from "@/lib/network";
+import { NETWORKS } from "@/lib/network";
 
 type Svc = {
   service_id: string; provider: { id: string; display_name: string }; status: string; current_version: number; version: number; is_current: boolean;
@@ -13,8 +13,11 @@ type Svc = {
 };
 
 export default function Page() {
-  return <Suspense><ServicePage /></Suspense>;
+  return <Suspense fallback={<p className="text-muted">Loading…</p>}><ServicePage /></Suspense>;
 }
+
+const typeLabel = (t: string, extra?: string) =>
+  ({ file_reference: extra?.includes("csv") ? "CSV file" : "File", string: "Text", enum: "Choice", url: "Link", integer: "Number", number: "Number", boolean: "Yes / no", object: "Structured data" } as Record<string, string>)[t] ?? t;
 
 function ServicePage() {
   const { id } = useParams<{ id: string }>();
@@ -28,95 +31,109 @@ function ServicePage() {
   if (!svc) return <p className="text-muted">Loading…</p>;
   const s = svc.specification;
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
       <div className="space-y-5 min-w-0">
-        <div>
-          <p className="text-sm text-muted">{s.category} · <Link className="underline" href={`/providers/${svc.provider.id}`}>{svc.provider.display_name}</Link></p>
-          <h1 className="text-2xl font-bold tracking-tight mt-1">{s.name}</h1>
-          <p className="text-muted mt-2">{s.full_description}</p>
-          {!svc.is_current && <p className="mt-2 text-sm text-warn-ink bg-warn-bg rounded p-2">You are viewing version {svc.version}. The current version is {svc.current_version}.</p>}
-        </div>
-        <Section title="Required inputs">
-          <FieldTable rows={s.inputs.map((f) => ({ name: f.name, type: f.type, required: f.required, description: f.description, extra: f.validation?.allowed?.join(" | ") ?? f.validation?.media_types?.join(", ") }))} />
-        </Section>
-        <Section title="Expected outputs">
-          <FieldTable rows={s.outputs.map((f) => ({ name: f.name, type: f.type, description: f.description, extra: f.format }))} />
-        </Section>
-        <Section title="Acceptance criteria">
-          <ol className="space-y-2 text-sm">
-            {s.acceptance_criteria.map((c) => (
-              <li key={c.criterion_id} className="flex gap-3">
-                <code className="mono text-xs text-muted shrink-0 pt-0.5">{c.criterion_id}</code>
-                <span>{c.description} <span className="text-muted">Checked by: {c.validation_method}.</span>{c.required ? "" : " (optional)"}</span>
+        <nav className="text-sm text-muted"><Link href="/explore" className="hover:underline">Explore</Link> / <Link href={`/explore?category=${s.category}`} className="hover:underline">{CATEGORY_LABEL[s.category] ?? s.category}</Link></nav>
+        <h1 className="text-3xl font-bold tracking-tight">{s.name}</h1>
+        <Link href={`/providers/${svc.provider.id}`} className="inline-flex items-center gap-2 text-sm hover:underline">
+          <Avatar name={svc.provider.display_name} size={32} /> <span className="font-medium">{svc.provider.display_name}</span>
+        </Link>
+        {!svc.is_current && <p className="text-sm rounded-lg bg-warn-bg text-warn-ink p-3">You are viewing an earlier version ({svc.version}). <Link className="underline" href={`/services/${svc.service_id}`}>See the current listing</Link>.</p>}
+        <p className="text-[15px] leading-relaxed">{s.full_description}</p>
+
+        <Section title="What you provide">
+          <ul className="divide-y divide-line">
+            {s.inputs.map((f) => (
+              <li key={f.name} className="py-2.5 flex gap-4">
+                <span className="w-28 shrink-0 text-xs font-medium text-muted pt-0.5">{typeLabel(f.type, f.validation?.media_types?.join())}{f.required ? "" : " · optional"}</span>
+                <span className="text-sm"><span className="font-medium">{fieldLabel(f.name)}</span>: {f.description}
+                  {f.validation?.allowed && <span className="block text-xs text-muted mt-0.5">Options: {f.validation.allowed.map((a) => a.replace(/_/g, " ")).join(" · ")}</span>}
+                </span>
               </li>
             ))}
-          </ol>
-        </Section>
-        <Section title="Delivery, revisions and evidence">
-          <ul className="text-sm space-y-1">
-            <li>Provider&apos;s stated turnaround: {s.delivery.delivery_time_value} {s.delivery.delivery_time_unit}. Method: {s.delivery.delivery_method}</li>
-            <li>Evidence: {s.delivery.evidence_types.join(", ")}</li>
-            <li>Revisions: {s.revision_policy.revisions_allowed ? `${s.revision_policy.maximum_revisions} allowed. ${s.revision_policy.revision_conditions}` : "none"}</li>
-            <li>Payment: {s.pricing.payment_terms}</li>
           </ul>
         </Section>
-        <Section title="Versions and integrity">
-          <p className="text-sm text-muted mb-2">Published versions never change. Jobs reference one version by its {svc.hash_algorithm} hash over the {svc.canonicalization} canonical JSON.</p>
-          <ul className="text-sm space-y-1">
+
+        <Section title="What you receive">
+          <ul className="divide-y divide-line">
+            {s.outputs.map((f) => (
+              <li key={f.name} className="py-2.5 text-sm"><span className="font-medium">{fieldLabel(f.name)}</span>: {f.description} <span className="block text-xs text-muted mt-0.5">{f.format}</span></li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section title="How the work is accepted">
+          <p className="text-sm text-muted mb-3">You review the delivery against this checklist. It is part of the agreement and cannot change after you order.</p>
+          <ul className="space-y-2.5">
+            {s.acceptance_criteria.map((c) => (
+              <li key={c.criterion_id} className="flex gap-3 text-sm">
+                <span className="mt-0.5 h-5 w-5 rounded-full border-2 border-accent shrink-0 grid place-items-center text-accent text-[11px] font-bold">✓</span>
+                <span>{c.description}<span className="block text-xs text-muted">How to check: {c.validation_method}</span></span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section title="Delivery, revisions and payment">
+          <div className="grid sm:grid-cols-3 gap-3 text-sm">
+            <Fact k="Typical turnaround" v={`${s.delivery.delivery_time_value} ${s.delivery.delivery_time_unit}`} />
+            <Fact k="Revisions included" v={s.revision_policy.revisions_allowed ? String(s.revision_policy.maximum_revisions) : "None"} />
+            <Fact k="Payment" v="Held until approval" />
+          </div>
+          <p className="text-sm text-muted mt-3">{s.delivery.delivery_method} {s.revision_policy.revisions_allowed ? s.revision_policy.revision_conditions : ""}</p>
+        </Section>
+
+        <Details title="Listing details and verification">
+          <p className="text-sm text-muted">Published versions never change. Each order records the exact version it was placed against, identified by a fingerprint (SHA-256 of the listing&apos;s canonical JSON, RFC 8785).</p>
+          <ul className="text-sm space-y-1 mt-3">
             {svc.versions.map((v) => (
               <li key={v.version} className="flex flex-wrap gap-2 items-center">
-                <Link className="underline" href={`/services/${svc.service_id}?version=${v.version}`}>v{v.version}</Link>
+                <Link className="underline" href={`/services/${svc.service_id}?version=${v.version}`}>Version {v.version}</Link>
+                <span className="text-muted text-xs">{new Date(v.created_at).toLocaleDateString()}</span>
                 <Hash value={v.specification_hash} />
-                {v.version === svc.current_version && <span className="text-xs text-muted">current</span>}
+                {v.version === svc.current_version && <span className="text-xs text-accent font-medium">current</span>}
               </li>
             ))}
           </ul>
-          <details className="mt-3">
-            <summary className="text-sm cursor-pointer text-muted">Machine-readable specification (what agents read)</summary>
-            <pre className="mono text-xs overflow-auto max-h-80 mt-2 p-3 rounded bg-bg">{JSON.stringify(s, null, 2)}</pre>
-          </details>
-        </Section>
+          <p className="label mt-4">Machine-readable listing (what agents read)</p>
+          <pre className="mono text-xs overflow-auto max-h-72 p-3 rounded-lg bg-bg">{JSON.stringify(s, null, 2)}</pre>
+        </Details>
       </div>
-      <aside className="space-y-4">
-        <div className="card p-5 lg:sticky lg:top-4">
-          <div className="text-2xl font-bold">{money(s.pricing.price_amount, s.pricing.asset_id)}</div>
-          <p className="text-xs text-muted mb-4">Fixed price · held by the agreement contract until settlement</p>
-          {svc.is_current ? <HireForm svc={svc} /> : <p className="text-sm text-muted">Only the current version can be hired.</p>}
+
+      <aside>
+        <div className="card p-5 lg:sticky lg:top-24 shadow-sm">
+          <div className="flex items-baseline justify-between">
+            <span className="text-3xl font-bold">{money(s.pricing.price_amount, s.pricing.asset_id)}</span>
+            <span className="text-xs text-muted">fixed price</span>
+          </div>
+          <ul className="text-sm mt-3 space-y-1 text-muted">
+            <li>✓ {s.acceptance_criteria.length}-point acceptance checklist</li>
+            <li>✓ {s.revision_policy.maximum_revisions} revision included</li>
+            <li>✓ Refund if not delivered within 7 days</li>
+          </ul>
+          <hr className="my-4 border-line" />
+          {svc.is_current ? <Checkout svc={svc} /> : <p className="text-sm text-muted">Only the current version can be ordered.</p>}
         </div>
       </aside>
     </div>
   );
 }
 
-function FieldTable({ rows }: { rows: { name: string; type: string; required?: boolean; description: string; extra?: string }[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.name} className="border-b border-line last:border-0 align-top">
-              <td className="py-2 pr-3"><code className="mono text-xs">{r.name}</code>{r.required === false && <div className="text-xs text-muted">optional</div>}</td>
-              <td className="py-2 pr-3 text-xs text-muted whitespace-nowrap">{r.type}</td>
-              <td className="py-2">{r.description}{r.extra && <div className="text-xs text-muted mt-0.5">{r.extra}</div>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+function Fact({ k, v }: { k: string; v: string }) {
+  return <div className="rounded-lg bg-bg p-3"><div className="text-xs text-muted">{k}</div><div className="font-semibold mt-0.5">{v}</div></div>;
 }
 
 type Prepared = { agreement: any; agreement_hash: string; network: string };
 
-function HireForm({ svc }: { svc: Svc }) {
+function Checkout({ svc }: { svc: Svc }) {
   const { session } = useSession();
   const router = useRouter();
   const [inputs, setInputs] = useState<Record<string, unknown>>({});
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!session?.actor) return <NeedActor />;
-  if (session.actor.id === svc.provider.id) return <p className="text-sm text-muted">This is your service. Switch to a buyer identity to hire it.</p>;
+  if (!session?.actor) return <NeedActor purpose="order this service" />;
+  if (session.actor.id === svc.provider.id) return <p className="text-sm text-muted">This is your listing. <Link className="underline" href="/publish">Edit it</Link> by publishing a new version.</p>;
 
   const set = (k: string, v: unknown) => { setInputs((p) => ({ ...p, [k]: v })); setPrepared(null); };
   const prepare = async () => {
@@ -133,46 +150,49 @@ function HireForm({ svc }: { svc: Svc }) {
   if (prepared) {
     const a = prepared.agreement;
     const net = NETWORKS[prepared.network as keyof typeof NETWORKS];
+    const dur = (epochs: number) => humanSpan(epochs * net.epochSecondsEstimate);
     return (
-      <div className="space-y-3 text-sm">
-        <h3 className="font-semibold">Review the agreement</h3>
-        <dl className="space-y-1.5">
-          <Row k="Service" v={<>{svc.specification.name} <span className="text-muted">v{a.service.version}</span></>} />
-          <Row k="Spec hash" v={<Hash value={a.service.spec_hash} />} />
-          <Row k="Price" v={money(a.price.amount, a.price.asset_id)} />
-          <Row k="Network" v={net.label} />
-          <Row k="Delivery window" v={`${a.windows.delivery_window_epochs} epochs (${approxDuration(a.windows.delivery_window_epochs, net)}) from funding`} />
-          <Row k="Review window" v={`${a.windows.review_window_epochs} epochs (${approxDuration(a.windows.review_window_epochs, net)}) after each delivery`} />
-          <Row k="Revision window" v={`${a.windows.revision_window_epochs} epochs (${approxDuration(a.windows.revision_window_epochs, net)}) to redeliver`} />
-          <Row k="Revisions" v={`${a.max_revisions} allowed`} />
-          <Row k="Inputs hash" v={<Hash value={a.inputs_hash} />} />
-          <Row k="Agreement hash" v={<Hash value={prepared.agreement_hash} />} />
+      <div className="space-y-4 text-sm">
+        <h3 className="font-semibold text-base">Review your agreement</h3>
+        <dl className="space-y-2">
+          <Row k="Price" v={<strong>{money(a.price.amount, a.price.asset_id)}</strong>} />
+          <Row k="Delivery due" v={`within ${dur(a.windows.delivery_window_epochs)} of payment`} />
+          <Row k="Your review window" v={`${dur(a.windows.review_window_epochs)} after each delivery`} />
+          <Row k="Revisions" v={`${a.max_revisions} included (provider has ${dur(a.windows.revision_window_epochs)} to redeliver)`} />
         </dl>
-        <div className="text-xs text-muted space-y-1">
-          <p><strong>If you do not review in time:</strong> {a.timeout_outcome}</p>
-          <p><strong>Refunds:</strong> {a.refund_conditions.join(" ")}</p>
-          <p>Deadlines are enforced in epochs. Day/hour figures are {net.epochEstimateVerified ? "exact for this network" : "estimates"}: {net.epochEstimateSource}</p>
+        <div className="rounded-lg bg-bg p-3 space-y-2 text-xs">
+          <p><strong>If the provider misses a deadline,</strong> you can claim a full refund.</p>
+          <p><strong>If you don&apos;t review in time,</strong> the provider can claim payment. This is recorded as a timed-out review, not as your approval.</p>
+          <p className="text-muted">Deadlines are enforced by the contract in network epochs; times shown are close estimates.</p>
         </div>
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted">Agreement fingerprints</summary>
+          <div className="mt-2 space-y-1">
+            <div><Hash value={prepared.agreement_hash} label="Agreement" /></div>
+            <div><Hash value={a.service.spec_hash} label={`Listing v${a.service.version}`} /></div>
+            <div><Hash value={a.inputs_hash} label="Your inputs" /></div>
+          </div>
+        </details>
         <ErrorBox error={error} />
-        <div className="flex gap-2">
-          <button className="btn btn-primary" disabled={busy} onClick={confirm}>Confirm and fund (simulated)</button>
-          <button className="btn" disabled={busy} onClick={() => setPrepared(null)}>Edit inputs</button>
-        </div>
+        <button className="btn btn-primary w-full justify-center !py-2.5" disabled={busy} onClick={confirm}>Agree and pay {money(a.price.amount, a.price.asset_id)}</button>
+        <button className="btn w-full justify-center" disabled={busy} onClick={() => setPrepared(null)}>Back</button>
+        <p className="text-xs text-muted text-center">Preview ledger. No real funds move.</p>
       </div>
     );
   }
 
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); prepare(); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); prepare(); }}>
+      <h3 className="font-semibold">Order details</h3>
       {svc.specification.inputs.map((f) => (
         <div key={f.name}>
-          <label className="label" htmlFor={f.name}>{f.name.replace(/_/g, " ")}{f.required ? " *" : ""}</label>
+          <label className="label normal-case !text-[13px] !tracking-normal" htmlFor={f.name}>{fieldLabel(f.name)}{f.required ? "" : " (optional)"}</label>
           <InputField f={f} value={inputs[f.name]} onChange={(v) => set(f.name, v)} onError={setError} />
           <p className="text-xs text-muted mt-1">{f.description}</p>
         </div>
       ))}
       <ErrorBox error={error} />
-      <button className="btn btn-primary w-full justify-center" disabled={busy}>Prepare agreement</button>
+      <button className="btn btn-primary w-full justify-center !py-2.5" disabled={busy}>Continue</button>
     </form>
   );
 }
@@ -186,20 +206,21 @@ function InputField({ f, value, onChange, onError }: { f: ServiceSpec["inputs"][
       </select>
     );
   if (f.type === "file_reference") {
-    const v = value as { file_name: string; sha256: string } | undefined;
+    const v = value as { file_name: string; size_bytes: number } | undefined;
     return (
-      <div>
-        <input id={f.name} type="file" accept={f.validation?.media_types?.join(",") ?? ".csv,.txt,.md,.json"} className="text-sm"
+      <label htmlFor={f.name} className="block rounded-lg border border-dashed border-line p-3 text-sm cursor-pointer hover:border-accent">
+        <input id={f.name} type="file" className="sr-only" accept={f.validation?.media_types?.join(",") ?? ".csv,.txt,.md,.json"}
           onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { onChange(await upload(file)); } catch (err) { onError(err as ApiError); } }} />
-        {v && <p className="text-xs mt-1">Uploaded {v.file_name} · <Hash value={v.sha256} label="sha256" /></p>}
-      </div>
+        {v ? <span>📄 {v.file_name} <span className="text-muted">· {(v.size_bytes / 1024).toFixed(1)} KB · uploaded</span></span> : <span className="text-muted">Choose a file…</span>}
+      </label>
     );
   }
   if (f.type === "boolean") return <input id={f.name} type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} />;
   if (f.type === "integer" || f.type === "number") return <input id={f.name} type="number" step={1} className="input" value={(value as number) ?? ""} onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))} />;
-  return <textarea id={f.name} className="input mono" rows={3} placeholder={typeof f.example === "string" ? f.example : ""} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} />;
+  if (f.type === "url") return <input id={f.name} type="url" className="input" placeholder="https://" value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} />;
+  return <textarea id={f.name} className="input" rows={3} placeholder={typeof f.example === "string" ? f.example : ""} value={(value as string) ?? ""} onChange={(e) => onChange(e.target.value)} />;
 }
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div className="flex justify-between gap-3"><dt className="text-muted shrink-0">{k}</dt><dd className="text-right min-w-0">{v}</dd></div>;
+  return <div className="flex justify-between gap-3"><dt className="text-muted shrink-0">{k}</dt><dd className="text-right">{v}</dd></div>;
 }

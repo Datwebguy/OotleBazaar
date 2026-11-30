@@ -13,11 +13,11 @@ export default function About() {
         <li><strong>Settlement.</strong> Approval, review timeout and refund are different, terminal outcomes. Timeout settlement is never shown as approval.</li>
         <li><strong>Completion record.</strong> Links spec, agreement, evidence and settlement. Anyone can re-verify the hashes. Provider history is counted from these records.</li>
       </ol>
-      <h2 className="text-lg font-semibold pt-2">What is real today</h2>
+      <h2 id="status" className="text-lg font-semibold pt-2">Status</h2>
       <ul className="list-disc ml-5 space-y-1">
         <li>The <code className="mono">JobAgreement</code> Tari Ootle template (Rust, <code className="mono">tari_template_lib 0.42.1</code>) with 28 tests on the real Ootle engine, including exact deadline boundaries.</li>
-        <li>This app, its REST API and MCP endpoint, running on the <strong>simulation network</strong>: a TypeScript mirror of the contract with parity tests. No funds move.</li>
-        <li>Not yet: publishing the template to Esmeralda and wallet signing via Sapient. The Esmeralda faucet was empty when we checked on 30 Nov 2026.</li>
+        <li>This marketplace, its REST API and MCP endpoint run on a <strong>preview ledger</strong> that applies exactly the same rules as the contract (checked by parity tests). No real funds move yet.</li>
+        <li>Next: publishing the contract to Tari Ootle and checkout with the Sapient wallet. Wallet connection is already in place.</li>
       </ul>
       <h2 className="text-lg font-semibold pt-2">Time and epochs</h2>
       <p>The contract measures time in epochs. Product defaults are 7 days to deliver, 48 hours to review and 3 days to redeliver after a revision request. These are converted to epoch counts per network when the agreement is prepared. Epoch length is not a network guarantee, so displayed days and hours are estimates; the exact epoch deadlines are always shown.</p>

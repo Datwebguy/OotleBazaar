@@ -24,7 +24,7 @@ export default function Publish() {
   useEffect(() => {
     if (session?.actor) api(`/api/services?provider_id=${session.actor.id}`).then((r) => setMine(r.results)).catch(() => {});
   }, [session?.actor, done]);
-  if (!session?.actor) return <NeedActor />;
+  if (!session?.actor) return <NeedActor purpose="list a service" />;
 
   let local: ReturnType<typeof validateSpec> | { ok: false; errors: string[] };
   try { local = validateSpec(JSON.parse(text)); } catch { local = { ok: false, errors: ["Not valid JSON"] }; }
@@ -44,8 +44,8 @@ export default function Publish() {
   };
   return (
     <div className="space-y-4 max-w-4xl">
-      <h1 className="text-2xl font-bold">Publish a service</h1>
-      <p className="text-muted text-sm">A service is a structured specification (schema <code className="mono">ootle-bazaar/service-spec/v1</code>). Any category works: the marketplace core only knows about inputs, outputs, acceptance criteria and evidence. Publishing creates an immutable version; editing creates a new version and never changes existing jobs.</p>
+      <h1 className="text-3xl font-bold tracking-tight">Sell a service</h1>
+      <p className="text-muted">Describe exactly what buyers provide, what you deliver and how the work is checked. Any kind of service works. Each publish creates a new version; orders already placed keep the version they were placed against. Edit the listing below (it is also what AI agents read).</p>
       <div className="flex flex-wrap gap-2 items-center text-sm">
         <span className="text-muted">Start from</span>
         <select className="input !w-auto" value={target} onChange={(e) => loadVersion(e.target.value)}>

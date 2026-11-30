@@ -20,7 +20,7 @@ const json = (data: unknown, status = 200) =>
 
 function needUser(c: Ctx): string {
   const id = c.agent?.ownerId ?? c.actor;
-  if (!id) throw new B.AppError("UNAUTHENTICATED", "Choose a demo identity (POST /api/session) or use an agent key", 401);
+  if (!id) throw new B.AppError("UNAUTHENTICATED", "Sign in first (POST /api/session) or use an agent key", 401);
   return id;
 }
 /** Browser-only actions (publishing, delivery, timeout/refund claims, key management) are not exposed to agent keys. */
@@ -121,7 +121,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
     if (path[0] === "files") {
       const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
       if (req.method === "POST" && path.length === 1) {
-        if (!actor) throw new B.AppError("UNAUTHENTICATED", "Choose a demo identity first", 401);
+        if (!actor) throw new B.AppError("UNAUTHENTICATED", "Sign in first", 401);
         const form = await req.formData();
         const file = form.get("file");
         if (!(file instanceof File)) throw new B.AppError("INVALID_INPUT", "multipart field 'file' required");

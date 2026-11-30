@@ -13,7 +13,7 @@ import { validateSpec, ServiceSpec, validateInputs } from "@/lib/spec";
 import { getNetwork, NETWORKS } from "@/lib/network";
 import { prepareAgreement, PartyRef, hashInputs } from "@/lib/agreement";
 import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus } from "@/lib/sim/jobAgreementSim";
-import { CSV_CLEANING_SPEC } from "@/lib/demoServices";
+import { CSV_CLEANING_SPEC, SAMPLE_SERVICES } from "@/lib/demoServices";
 
 export class AppError extends Error {
   constructor(public code: string, message: string, public status = 400, public details: unknown[] = []) {
@@ -28,13 +28,20 @@ const newId = (p: string) => `${p}_${randomBytes(9).toString("base64url")}`;
 // ------------------------------------------------------------------------------------------------
 
 export const DEMO_USERS = [
-  { id: "usr_ada", display_name: "Ada Okafor (demo provider)", description: "Data engineer. Cleans and normalizes tabular data." },
-  { id: "usr_bola", display_name: "Bola Adeyemi (demo buyer)", description: "Operations analyst." },
-  { id: "usr_chidi", display_name: "Chidi Nwosu (demo buyer)", description: "Founder, small e-commerce shop." },
+  { id: "usr_ada", display_name: "Ada Okafor", description: "Data engineer. Cleans and normalizes tabular data." },
+  { id: "usr_bola", display_name: "Bola Adeyemi", description: "Operations analyst buying data services." },
+  { id: "usr_chidi", display_name: "Chidi Nwosu", description: "Founder of a small e-commerce shop." },
+  ...SAMPLE_SERVICES.map((s) => s.provider),
 ];
 
+let seeding: Promise<void> | null = null;
 export async function init() {
   await ensureSchema();
+  if (!seeding) seeding = seed().catch((e) => { seeding = null; throw e; });
+  return seeding;
+}
+
+async function seed() {
   const [{ n }] = await sql`select count(*)::int as n from users`;
   if (n > 0) return;
   for (const u of DEMO_USERS) {
@@ -44,6 +51,7 @@ export async function init() {
       values (${newId("wal")}, ${u.id}, 'simulation', ${"sim_account_" + pk.slice(0, 16)}, ${pk}, 'simulation')`;
   }
   await publishService("usr_ada", CSV_CLEANING_SPEC);
+  for (const s of SAMPLE_SERVICES) await publishService(s.provider.id, s.spec);
 }
 
 // ------------------------------------------------------------------------------------------------

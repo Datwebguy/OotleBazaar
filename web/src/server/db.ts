@@ -10,7 +10,13 @@ export const sql = g.__sql ?? (g.__sql = postgres(url, { max: 5, onnotice: () =>
 export function ensureSchema(): Promise<void> {
   if (!g.__migrated) {
     const file = path.join(process.cwd(), "src/server/schema.sql");
-    g.__migrated = sql.unsafe(readFileSync(file, "utf8")).then(() => undefined);
+    g.__migrated = sql.unsafe(readFileSync(file, "utf8")).then(
+      () => undefined,
+      (e) => {
+        g.__migrated = undefined; // retry on the next request instead of caching the failure
+        throw e;
+      },
+    );
   }
   return g.__migrated;
 }

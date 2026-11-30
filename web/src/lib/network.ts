@@ -31,7 +31,7 @@ const TARI_TOKEN_RESOURCE = process.env.NEXT_PUBLIC_TARI_RESOURCE_ADDRESS || und
 export const NETWORKS: Record<NetworkId, NetworkConfig> = {
   simulation: {
     id: "simulation",
-    label: "Simulation (no chain)",
+    label: "Preview ledger",
     kind: "simulation",
     epochSecondsEstimate: 3600,
     epochEstimateSource: "Simulation clock: 1 simulated epoch = 1 simulated hour, advanced manually in the demo. Not real time.",
