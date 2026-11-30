@@ -1,0 +1,615 @@
+/**
+ * Application services. The web UI, REST API and agent interface all call these functions;
+ * no business rule is implemented anywhere else.
+ *
+ * Simulation network: job state transitions are executed by the TypeScript mirror of the
+ * JobAgreement contract (src/lib/sim). It moves no funds. Transactions are recorded with
+ * status 'simulated' and ids prefixed 'sim:' so they can never be mistaken for chain data.
+ */
+import { randomBytes, createHash } from "node:crypto";
+import { sql, ensureSchema } from "./db";
+import { hashDocument, sha256Hex, CANONICALIZATION, HASH_ALGORITHM } from "@/lib/canonical";
+import { validateSpec, ServiceSpec, validateInputs } from "@/lib/spec";
+import { getNetwork, NETWORKS } from "@/lib/network";
+import { prepareAgreement, PartyRef, hashInputs } from "@/lib/agreement";
+import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus } from "@/lib/sim/jobAgreementSim";
+import { CSV_CLEANING_SPEC } from "@/lib/demoServices";
+
+export class AppError extends Error {
+  constructor(public code: string, message: string, public status = 400, public details: unknown[] = []) {
+    super(message);
+  }
+}
+
+const newId = (p: string) => `${p}_${randomBytes(9).toString("base64url")}`;
+
+// ------------------------------------------------------------------------------------------------
+// Demo data
+// ------------------------------------------------------------------------------------------------
+
+export const DEMO_USERS = [
+  { id: "usr_ada", display_name: "Ada Okafor (demo provider)", description: "Data engineer. Cleans and normalizes tabular data." },
+  { id: "usr_bola", display_name: "Bola Adeyemi (demo buyer)", description: "Operations analyst." },
+  { id: "usr_chidi", display_name: "Chidi Nwosu (demo buyer)", description: "Founder, small e-commerce shop." },
+];
+
+export async function init() {
+  await ensureSchema();
+  const [{ n }] = await sql`select count(*)::int as n from users`;
+  if (n > 0) return;
+  for (const u of DEMO_USERS) {
+    await sql`insert into users (id, display_name, description, is_demo) values (${u.id}, ${u.display_name}, ${u.description}, true)`;
+    const pk = sha256Hex("sim-pk:" + u.id);
+    await sql`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
+      values (${newId("wal")}, ${u.id}, 'simulation', ${"sim_account_" + pk.slice(0, 16)}, ${pk}, 'simulation')`;
+  }
+  await publishService("usr_ada", CSV_CLEANING_SPEC);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Clock
+// ------------------------------------------------------------------------------------------------
+
+export async function currentEpoch(network: string): Promise<number> {
+  if (network !== "simulation") throw new AppError("EPOCH_UNAVAILABLE", "Live epoch is read from the network indexer by the client", 501);
+  const [r] = await sql`select epoch from sim_clock where id = 1`;
+  return Number(r.epoch);
+}
+
+export async function advanceSimClock(epochs: number) {
+  if (!Number.isInteger(epochs) || epochs < 1 || epochs > 1000) throw new AppError("INVALID_INPUT", "epochs must be 1..1000");
+  const [r] = await sql`update sim_clock set epoch = epoch + ${epochs} where id = 1 returning epoch`;
+  return Number(r.epoch);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Users / providers
+// ------------------------------------------------------------------------------------------------
+
+export async function getUser(id: string) {
+  const [u] = await sql`select id, display_name, description, account_status, is_demo, created_at from users where id = ${id}`;
+  if (!u) throw new AppError("NOT_FOUND", "User not found", 404);
+  return u;
+}
+
+export async function listUsers() {
+  return sql`select id, display_name, is_demo from users order by id`;
+}
+
+async function partyRef(userId: string, network: string): Promise<PartyRef> {
+  const [w] = await sql`select account_address, public_key from wallets where user_id = ${userId} and network = ${network} and is_primary`;
+  if (!w) throw new AppError("WALLET_REQUIRED", `User ${userId} has no ${network} wallet reference`, 409);
+  return { user_id: userId, account: w.account_address, public_key: w.public_key };
+}
+
+export async function providerProfile(providerId: string) {
+  const user = await getUser(providerId);
+  const services = await sql`
+    select s.id, s.status, s.current_version, v.name, v.short as short_description, v.price_amount::text as price_amount, v.asset_id, v.category
+    from services s join lateral (
+      select name, specification_json->>'short_description' as short, price_amount, asset_id, category
+      from service_spec_versions where service_id = s.id and version = s.current_version) v on true
+    where s.provider_id = ${providerId} order by s.created_at`;
+  return { provider: user, services, history: await providerHistory(providerId) };
+}
+
+/** Factual counters derived from jobs and completion records. Not a quality score. */
+export async function providerHistory(providerId: string) {
+  const [funded] = await sql`select count(*)::int as n from jobs where provider_id = ${providerId}
+      and status not in ('awaiting_funding','funding_pending','cancelled')`;
+  const rows = await sql`select outcome, count(*)::int as n from completion_records where provider_id = ${providerId} group by outcome`;
+  const by = Object.fromEntries(rows.map((r) => [r.outcome, r.n])) as Record<string, number>;
+  const [first] = await sql`
+    select count(*)::int as n from completion_records c
+    where c.provider_id = ${providerId} and c.outcome = 'approved'`;
+  const records = await sql`select id, job_id, outcome, service_id, service_version, completed_epoch, completed_at
+      from completion_records where provider_id = ${providerId} order by completed_at desc limit 50`;
+  return {
+    total_funded_jobs: funded.n,
+    buyer_approved_jobs: (by.approved ?? 0) + (by.approved_after_revision ?? 0),
+    first_submission_approvals: first.n,
+    approved_after_revision: by.approved_after_revision ?? 0,
+    timeout_settled_jobs: by.timeout_settled ?? 0,
+    refunded_jobs: by.refunded ?? 0,
+    cancelled_jobs: by.cancelled ?? 0,
+    completed_jobs: (by.approved ?? 0) + (by.approved_after_revision ?? 0) + (by.timeout_settled ?? 0),
+    note: "Counts of recorded outcomes. Timeout settlement is not buyer approval. This is not a quality score.",
+    records,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Services
+// ------------------------------------------------------------------------------------------------
+
+async function insertVersion(serviceId: string, version: number, spec: ServiceSpec) {
+  const doc = hashDocument(spec);
+  await sql`insert into service_spec_versions
+    (id, service_id, version, name, description, category, specification_json, canonical_json,
+     canonicalization_version, hash_algorithm, specification_hash, price_amount, asset_id)
+    values (${newId("ssv")}, ${serviceId}, ${version}, ${spec.name}, ${spec.short_description + " " + spec.full_description},
+      ${spec.category}, ${sql.json(spec as never)}, ${doc.canonical}, ${doc.canonicalization}, ${doc.algorithm}, ${doc.hash},
+      ${spec.pricing.price_amount}, ${spec.pricing.asset_id})`;
+  return doc.hash;
+}
+
+export async function publishService(providerId: string, rawSpec: unknown) {
+  await getUser(providerId);
+  const v = validateSpec(rawSpec);
+  if (!v.ok) throw new AppError("INVALID_SPEC", "Service specification is invalid", 422, v.errors);
+  const id = newId("svc");
+  await sql.begin(async (tx) => {
+    await tx`insert into services (id, provider_id, current_version) values (${id}, ${providerId}, 1)`;
+  });
+  const hash = await insertVersion(id, 1, v.spec);
+  return { service_id: id, version: 1, specification_hash: hash };
+}
+
+export async function publishVersion(providerId: string, serviceId: string, rawSpec: unknown) {
+  const [s] = await sql`select provider_id, current_version from services where id = ${serviceId}`;
+  if (!s) throw new AppError("NOT_FOUND", "Service not found", 404);
+  if (s.provider_id !== providerId) throw new AppError("FORBIDDEN", "Only the provider can publish a new version", 403);
+  const v = validateSpec(rawSpec);
+  if (!v.ok) throw new AppError("INVALID_SPEC", "Service specification is invalid", 422, v.errors);
+  const next = s.current_version + 1;
+  const hash = await insertVersion(serviceId, next, v.spec);
+  await sql`update services set current_version = ${next}, updated_at = now() where id = ${serviceId}`;
+  return { service_id: serviceId, version: next, specification_hash: hash };
+}
+
+export async function searchServices(opts: { q?: string; category?: string; provider_id?: string; page?: number; limit?: number }) {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
+  const offset = (Math.max(opts.page ?? 1, 1) - 1) * limit;
+  const q = opts.q?.trim();
+  const rows = await sql`
+    select s.id as service_id, s.provider_id, u.display_name as provider_name, s.status, s.current_version,
+      v.name, v.specification_json->>'short_description' as short_description, v.category,
+      v.price_amount::text as price_amount, v.asset_id, v.specification_hash
+    from services s
+    join service_spec_versions v on v.service_id = s.id and v.version = s.current_version
+    join users u on u.id = s.provider_id
+    where s.status = 'active'
+      ${q ? sql`and v.search @@ websearch_to_tsquery('english', ${q})` : sql``}
+      ${opts.category ? sql`and v.category = ${opts.category}` : sql``}
+      ${opts.provider_id ? sql`and s.provider_id = ${opts.provider_id}` : sql``}
+    order by s.created_at desc limit ${limit} offset ${offset}`;
+  return { page: Math.max(opts.page ?? 1, 1), limit, results: rows };
+}
+
+export async function getService(serviceId: string, version?: number) {
+  const [s] = await sql`select s.*, u.display_name as provider_name from services s join users u on u.id = s.provider_id where s.id = ${serviceId}`;
+  if (!s) throw new AppError("NOT_FOUND", "Service not found", 404);
+  const ver = version ?? s.current_version;
+  const [v] = await sql`select version, specification_json, canonical_json, canonicalization_version, hash_algorithm,
+      specification_hash, created_at from service_spec_versions where service_id = ${serviceId} and version = ${ver}`;
+  if (!v) throw new AppError("VERSION_UNAVAILABLE", "Specification version unavailable", 404);
+  const versions = await sql`select version, specification_hash, created_at from service_spec_versions where service_id = ${serviceId} order by version`;
+  return {
+    service_id: s.id,
+    provider: { id: s.provider_id, display_name: s.provider_name },
+    status: s.status,
+    current_version: s.current_version,
+    version: v.version,
+    is_current: v.version === s.current_version,
+    specification: v.specification_json as ServiceSpec,
+    specification_hash: v.specification_hash,
+    canonicalization: v.canonicalization_version,
+    hash_algorithm: v.hash_algorithm,
+    versions,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Files (inputs and evidence). Bytes are hashed on arrival; the hash proves integrity only.
+// ------------------------------------------------------------------------------------------------
+
+const ALLOWED_TYPES = new Set(["text/csv", "text/plain", "text/markdown", "application/json"]);
+
+export async function storeFile(ownerId: string, fileName: string, mediaType: string, bytes: Uint8Array) {
+  if (!ALLOWED_TYPES.has(mediaType)) throw new AppError("UNSUPPORTED_FILE", `File type ${mediaType} not accepted`, 415);
+  if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024) throw new AppError("FILE_SIZE", "File must be 1 byte to 5 MB", 413);
+  const safeName = fileName.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "file";
+  const id = newId("fil");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  await sql`insert into stored_files (id, owner_id, file_name, media_type, size_bytes, sha256, content)
+    values (${id}, ${ownerId}, ${safeName}, ${mediaType}, ${bytes.byteLength}, ${digest}, ${Buffer.from(bytes)})`;
+  return { id, url: `/api/files/${id}`, sha256: digest, media_type: mediaType, size_bytes: bytes.byteLength, file_name: safeName };
+}
+
+export async function readFile(fileId: string, viewerId: string | null) {
+  const [f] = await sql`select * from stored_files where id = ${fileId}`;
+  if (!f) throw new AppError("NOT_FOUND", "File not found", 404);
+  if (f.owner_id !== viewerId) {
+    const [j] = await sql`
+      select 1 from jobs j join job_agreements a on a.job_id = j.id
+      where (j.buyer_id = ${viewerId} or j.provider_id = ${viewerId})
+        and (a.inputs_json::text like ${"%" + fileId + "%"}
+             or exists (select 1 from job_deliveries d join job_evidence e on e.delivery_id = d.id where d.job_id = j.id and e.file_id = ${fileId}))
+      limit 1`;
+    if (!j) throw new AppError("FORBIDDEN", "Only the job's buyer and provider can read this file", 403);
+  }
+  return { file_name: f.file_name as string, media_type: f.media_type as string, sha256: f.sha256 as string, content: f.content as Buffer };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Jobs
+// ------------------------------------------------------------------------------------------------
+
+export async function prepareJob(buyerId: string, serviceId: string, version: number, inputs: Record<string, unknown>, networkId = "simulation") {
+  const svc = await getService(serviceId, version);
+  if (svc.status !== "active") throw new AppError("SERVICE_INACTIVE", "Service is not active", 409);
+  if (svc.provider.id === buyerId) throw new AppError("INVALID_INPUT", "You cannot hire your own service", 409);
+  const net = getNetwork(networkId);
+  const result = prepareAgreement({
+    network: net,
+    serviceId,
+    version,
+    spec: svc.specification,
+    specHash: svc.specification_hash,
+    buyer: await partyRef(buyerId, net.id),
+    provider: await partyRef(svc.provider.id, net.id),
+    inputs,
+  });
+  if (!result.ok) {
+    if ("validation" in result && result.validation) {
+      const v = result.validation;
+      throw new AppError("INVALID_INPUTS", "Inputs do not match the service specification", 422, [
+        ...v.missing.map((m) => ({ field: m, message: "required" })),
+        ...v.invalid.map((i) => ({ field: i.name, message: i.message })),
+        ...v.unknown.map((u) => ({ field: u, message: "not part of this service" })),
+      ]);
+    }
+    throw new AppError("INVALID_INPUT", result.error ?? "Cannot prepare agreement", 409);
+  }
+  return {
+    service: { service_id: serviceId, version, specification_hash: svc.specification_hash, name: svc.specification.name },
+    network: net.id,
+    agreement: result.terms,
+    agreement_hash: result.agreement_hash,
+    required_next_action: net.kind === "simulation" ? "create_job (simulated funding)" : "create_job, then fund with your wallet",
+    funding: { amount: result.terms.price.amount, asset_id: result.terms.price.asset_id, network: net.id },
+  };
+}
+
+/**
+ * Creates the job from a prepared agreement. Idempotent by agreement hash.
+ * Simulation: funding is simulated immediately through the contract mirror.
+ */
+export async function createJob(buyerId: string, prepared: { agreement: unknown; agreement_hash: string }, inputs: Record<string, unknown>, via: "web" | "api" | "agent" = "web") {
+  // Recompute: never trust a client-supplied hash or terms.
+  const terms = prepared.agreement as { service: { service_id: string; version: number; spec_hash: string }; buyer: PartyRef; provider: PartyRef; network: string; price: { amount: string; asset_id: string }; windows: { delivery_window_epochs: number; review_window_epochs: number; revision_window_epochs: number }; max_revisions: number; inputs_hash: string };
+  if (!terms?.service) throw new AppError("INVALID_INPUT", "Prepared agreement required", 400);
+  if (terms.buyer.user_id !== buyerId) throw new AppError("FORBIDDEN", "Agreement was prepared for a different buyer", 403);
+  const doc = hashDocument(terms);
+  if (doc.hash !== prepared.agreement_hash) throw new AppError("AGREEMENT_MISMATCH", "Agreement hash does not match its terms", 409);
+  const svc = await getService(terms.service.service_id, terms.service.version);
+  if (svc.specification_hash !== terms.service.spec_hash) throw new AppError("SPEC_MISMATCH", "Service specification hash changed", 409);
+  if (svc.specification.pricing.price_amount !== terms.price.amount) throw new AppError("PRICE_CHANGED", "Price changed", 409);
+  const iv = validateInputs(svc.specification, inputs);
+  if (!iv.valid) throw new AppError("INVALID_INPUTS", "Inputs do not match the service specification", 422);
+  if (hashInputs(inputs) !== terms.inputs_hash) throw new AppError("INPUTS_MISMATCH", "Inputs differ from the prepared agreement", 409);
+
+  const [existing] = await sql`select id from jobs where agreement_hash = ${doc.hash}`;
+  if (existing) return getJob(existing.id, buyerId);
+
+  const net = getNetwork(terms.network);
+  const jobId = newId("job");
+  await sql.begin(async (tx) => {
+    await tx`insert into jobs (id, network, buyer_id, provider_id, service_id, service_version_id, agreement_hash, amount, asset_id, status, created_via)
+      values (${jobId}, ${net.id}, ${buyerId}, ${terms.provider.user_id}, ${terms.service.service_id},
+        (select id from service_spec_versions where service_id = ${terms.service.service_id} and version = ${terms.service.version}),
+        ${doc.hash}, ${terms.price.amount}, ${terms.price.asset_id}, 'awaiting_funding', ${via})`;
+    await tx`insert into job_agreements (id, job_id, agreement_json, canonical_json, inputs_json, canonicalization_version, hash_algorithm,
+        agreement_hash, delivery_window_epochs, review_window_epochs, revision_window_epochs, max_revisions)
+      values (${newId("agr")}, ${jobId}, ${tx.json(terms as never)}, ${doc.canonical}, ${tx.json(inputs as never)}, ${CANONICALIZATION}, ${HASH_ALGORITHM},
+        ${doc.hash}, ${terms.windows.delivery_window_epochs}, ${terms.windows.review_window_epochs}, ${terms.windows.revision_window_epochs}, ${terms.max_revisions})`;
+    await tx`insert into job_events (job_id, event_type, actor_id, previous_status, new_status, event_data)
+      values (${jobId}, 'job_created', ${buyerId}, null, 'awaiting_funding', ${tx.json({ agreement_hash: doc.hash, via })})`;
+  });
+
+  if (net.kind === "simulation") await simulateFunding(jobId, buyerId);
+  return getJob(jobId, buyerId);
+}
+
+function serializeSim(s: SimAgreement) {
+  return { ...s, amount: s.amount.toString(), vault: s.vault.toString() };
+}
+function deserializeSim(j: Record<string, unknown>): SimAgreement {
+  return { ...(j as unknown as SimAgreement), amount: BigInt(j.amount as string), vault: BigInt(j.vault as string) };
+}
+
+async function simTxId(jobId: string, kind: string, epoch: number) {
+  return "sim:" + sha256Hex(`${jobId}:${kind}:${epoch}:${randomBytes(8).toString("hex")}`);
+}
+
+async function simulateFunding(jobId: string, buyerId: string) {
+  const [j] = await sql`select j.*, a.delivery_window_epochs, a.review_window_epochs, a.revision_window_epochs, a.agreement_json
+    from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
+  const epoch = await currentEpoch("simulation");
+  const terms = j.agreement_json as { buyer: PartyRef; provider: PartyRef };
+  const state = simCreate({
+    signer: terms.buyer.public_key,
+    provider_pk: terms.provider.public_key,
+    amount: BigInt(j.amount),
+    paid: BigInt(j.amount),
+    epoch,
+    delivery_window_epochs: j.delivery_window_epochs,
+    review_window_epochs: j.review_window_epochs,
+    revision_window_epochs: j.revision_window_epochs,
+  });
+  const tx = await simTxId(jobId, "fund", epoch);
+  const component = "sim_component_" + sha256Hex(jobId).slice(0, 24);
+  await sql.begin(async (q) => {
+    await q`update jobs set status = 'funded', sim_state = ${q.json(serializeSim(state) as never)}, contract_component_address = ${component}, updated_at = now() where id = ${jobId}`;
+    await q`update job_agreements set funded_epoch = ${epoch}, delivery_deadline_epoch = ${state.delivery_deadline} where job_id = ${jobId}`;
+    await q`insert into chain_transactions (id, job_id, transaction_id, transaction_type, network, status, confirmed_at, receipt_data)
+      values (${newId("ctx")}, ${jobId}, ${tx}, 'fund', 'simulation', 'simulated', now(), ${q.json({ epoch, note: "Simulated. No funds moved." })})`;
+    await q`insert into job_events (job_id, event_type, actor_id, previous_status, new_status, epoch, transaction_id, event_data)
+      values (${jobId}, 'AgreementFunded', ${buyerId}, 'awaiting_funding', 'funded', ${epoch}, ${tx}, ${q.json({ delivery_deadline: state.delivery_deadline })})`;
+  });
+}
+
+const STATUS_OF: Record<SimAgreement["state"], string> = {
+  Funded: "funded",
+  Delivered: "delivered",
+  RevisionRequested: "revision_requested",
+  Released: "released",
+  TimeoutSettled: "timeout_settled",
+  Refunded: "refunded",
+};
+
+const EVENT_OF: Record<SimCall["method"], string> = {
+  submit_delivery: "DeliverySubmitted",
+  request_revision: "RevisionRequested",
+  approve: "AgreementReleased",
+  claim_review_timeout: "ReviewTimeoutSettled",
+  claim_refund: "AgreementRefunded",
+};
+
+/** Executes one contract call (simulation) and the matching application records atomically. */
+async function runContractCall(
+  jobId: string,
+  actorId: string,
+  call: SimCall,
+  extra?: (q: typeof sql, ctx: { epoch: number; next: SimAgreement; tx: string }) => Promise<void>,
+  actorKind = "user",
+) {
+  const [j] = await sql`select j.*, a.agreement_json from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.buyer_id !== actorId && j.provider_id !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", "Not a party to this job", 403);
+  if (j.network !== "simulation") throw new AppError("WALLET_REQUIRED", "On a live network this action is a wallet transaction; submit it with your wallet and record the transaction id", 409);
+  const terms = j.agreement_json as { buyer: PartyRef; provider: PartyRef };
+  const signer = actorId === j.buyer_id ? terms.buyer.public_key : terms.provider.public_key;
+  const epoch = await currentEpoch("simulation");
+  let next: SimAgreement;
+  try {
+    next = simCall(deserializeSim(j.sim_state), signer, epoch, call);
+  } catch (e) {
+    if (e instanceof ContractError) throw new AppError("CONTRACT_REJECTED", e.message, 409);
+    throw e;
+  }
+  const tx = await simTxId(jobId, call.method, epoch);
+  const newStatus = STATUS_OF[next.state];
+  await sql.begin(async (q) => {
+    // optimistic concurrency: the row must still hold the state we executed against
+    const upd = await q`update jobs set sim_state = ${q.json(serializeSim(next) as never)}, status = ${newStatus}, updated_at = now()
+      where id = ${jobId} and status = ${j.status} returning id`;
+    if (!upd.length) throw new AppError("CONFLICT", "Job changed concurrently; retry", 409);
+    await q`insert into chain_transactions (id, job_id, transaction_id, transaction_type, network, status, confirmed_at, receipt_data)
+      values (${newId("ctx")}, ${jobId}, ${tx}, ${call.method}, 'simulation', 'simulated', now(), ${q.json({ epoch, note: "Simulated. No funds moved." })})`;
+    await q`insert into job_events (job_id, event_type, actor_id, actor_kind, previous_status, new_status, epoch, transaction_id, event_data)
+      values (${jobId}, ${EVENT_OF[call.method]}, ${actorId}, ${actorKind}, ${j.status}, ${newStatus}, ${epoch}, ${tx}, ${q.json(call as never)})`;
+    if (extra) await extra(q as unknown as typeof sql, { epoch, next, tx });
+    if (["Released", "TimeoutSettled", "Refunded"].includes(next.state)) {
+      await writeCompletionRecord(q as unknown as typeof sql, j, next, tx, epoch);
+    }
+  });
+  return getJob(jobId, actorId);
+}
+
+async function writeCompletionRecord(q: typeof sql, j: Record<string, any>, s: SimAgreement, tx: string, epoch: number) {
+  const outcome =
+    s.state === "Released" ? (s.revisions_used > 0 ? "approved_after_revision" : "approved") : s.state === "TimeoutSettled" ? "timeout_settled" : "refunded";
+  const [d] = await q`select id, evidence_commitment from job_deliveries where job_id = ${j.id} order by delivery_number desc limit 1`;
+  const [v] = await q`select version, specification_hash from service_spec_versions where id = ${j.service_version_id}`;
+  await q`insert into completion_records (id, job_id, network, buyer_id, provider_id, service_id, service_version, service_spec_hash,
+      agreement_hash, delivery_id, evidence_hash, outcome, settlement_transaction_id, contract_component_address, completed_epoch)
+    values (${newId("cmp")}, ${j.id}, ${j.network}, ${j.buyer_id}, ${j.provider_id}, ${j.service_id}, ${v.version}, ${v.specification_hash},
+      ${j.agreement_hash}, ${outcome === "refunded" ? null : d?.id ?? null}, ${outcome === "refunded" ? null : d?.evidence_commitment ?? null},
+      ${outcome}, ${tx}, ${j.contract_component_address}, ${epoch})`;
+}
+
+export async function submitDelivery(
+  providerId: string,
+  jobId: string,
+  body: { description: string; outputs: { output_name: string; file_id: string }[] },
+  actorKind = "user",
+) {
+  if (!body?.description || body.description.length > 4000) throw new AppError("INVALID_INPUT", "description is required (max 4000 chars)");
+  if (!Array.isArray(body.outputs) || !body.outputs.length) throw new AppError("INVALID_INPUT", "At least one output file is required");
+  const [j] = await sql`select provider_id, service_version_id from jobs where id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.provider_id !== providerId) throw new AppError("UNAUTHORIZED_OPERATION", "Only the provider can submit a delivery", 403);
+  const [v] = await sql`select specification_json from service_spec_versions where id = ${j.service_version_id}`;
+  const outputNames = new Set((v.specification_json as ServiceSpec).outputs.map((o) => o.name));
+  const files: { output_name: string; file: Record<string, any> }[] = [];
+  for (const o of body.outputs) {
+    if (!outputNames.has(o.output_name)) throw new AppError("INVALID_INPUT", `Unknown output ${o.output_name}`);
+    const [f] = await sql`select id, sha256, file_name, media_type, size_bytes, owner_id from stored_files where id = ${o.file_id}`;
+    if (!f || f.owner_id !== providerId) throw new AppError("EVIDENCE_UNAVAILABLE", `File ${o.file_id} not found`, 404);
+    files.push({ output_name: o.output_name, file: f });
+  }
+  const [{ n }] = await sql`select count(*)::int as n from job_deliveries where job_id = ${jobId}`;
+  const deliveryNumber = n + 1;
+  const evidence = files.map((f) => ({ output_name: f.output_name, sha256: f.file.sha256, size_bytes: f.file.size_bytes, media_type: f.file.media_type }));
+  const commitment = hashDocument({ schema: "ootle-bazaar/delivery-evidence/v1", job_id: jobId, delivery_number: deliveryNumber, evidence }).hash;
+
+  return runContractCall(jobId, providerId, { method: "submit_delivery", delivery_hash: commitment }, async (q, { epoch, next }) => {
+    const deliveryId = newId("dlv");
+    await q`insert into job_deliveries (id, job_id, provider_id, delivery_number, description, evidence_commitment, submitted_epoch, review_deadline_epoch)
+      values (${deliveryId}, ${jobId}, ${providerId}, ${deliveryNumber}, ${body.description}, ${commitment}, ${epoch}, ${next.review_deadline})`;
+    for (const f of files) {
+      await q`insert into job_evidence (id, delivery_id, evidence_type, output_name, file_id, storage_reference, content_hash, hash_algorithm, metadata_json)
+        values (${newId("evd")}, ${deliveryId}, 'file_sha256', ${f.output_name}, ${f.file.id}, ${"/api/files/" + f.file.id}, ${f.file.sha256}, 'SHA-256',
+          ${q.json({ file_name: f.file.file_name, media_type: f.file.media_type, size_bytes: f.file.size_bytes })})`;
+    }
+  }, actorKind);
+}
+
+export async function requestRevision(buyerId: string, jobId: string, body: { reason: string; unmet_criteria: string[] }, actorKind = "user") {
+  if (!body?.reason || body.reason.length > 4000) throw new AppError("INVALID_INPUT", "reason is required (max 4000 chars)");
+  const [j] = await sql`select j.buyer_id, a.max_revisions, (select count(*)::int from revision_requests r where r.job_id = j.id) as used,
+      (select max(delivery_number) from job_deliveries d where d.job_id = j.id) as latest, v.specification_json
+    from jobs j join job_agreements a on a.job_id = j.id join service_spec_versions v on v.id = j.service_version_id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.buyer_id !== buyerId) throw new AppError("UNAUTHORIZED_OPERATION", "Only the buyer can request a revision", 403);
+  // Application-level limit (the contract enforces the same limit independently).
+  if (j.used >= j.max_revisions) throw new AppError("REVISION_LIMIT", "No revisions remaining", 409);
+  const ids = new Set((j.specification_json as ServiceSpec).acceptance_criteria.map((c) => c.criterion_id));
+  const unmet = (body.unmet_criteria ?? []).filter((c) => ids.has(c));
+  if (!unmet.length) throw new AppError("INVALID_INPUT", "Name at least one unmet acceptance criterion");
+  const reasonHash = hashDocument({ reason: body.reason, unmet_criteria: unmet }).hash;
+  return runContractCall(jobId, buyerId, { method: "request_revision", reason_hash: reasonHash }, async (q, { epoch, next }) => {
+    await q`insert into revision_requests (id, job_id, delivery_number, reason, unmet_criteria, reason_hash, requested_epoch, revision_deadline_epoch)
+      values (${newId("rev")}, ${jobId}, ${j.latest}, ${body.reason}, ${q.json(unmet)}, ${reasonHash}, ${epoch}, ${next.revision_deadline})`;
+  }, actorKind);
+}
+
+export const approveDelivery = (buyerId: string, jobId: string, deliveryNumber: number, actorKind = "user") =>
+  runContractCall(jobId, buyerId, { method: "approve", delivery_number: deliveryNumber }, undefined, actorKind);
+export const claimReviewTimeout = (providerId: string, jobId: string) => runContractCall(jobId, providerId, { method: "claim_review_timeout" });
+export const claimRefund = (buyerId: string, jobId: string) => runContractCall(jobId, buyerId, { method: "claim_refund" });
+
+export async function getJob(jobId: string, viewerId: string | null) {
+  const [j] = await sql`select j.*, a.agreement_json, a.inputs_json, a.funded_epoch, a.delivery_deadline_epoch,
+      a.delivery_window_epochs, a.review_window_epochs, a.revision_window_epochs, a.max_revisions,
+      v.version as service_version, v.specification_hash, v.specification_json, u1.display_name as buyer_name, u2.display_name as provider_name
+    from jobs j join job_agreements a on a.job_id = j.id join service_spec_versions v on v.id = j.service_version_id
+    join users u1 on u1.id = j.buyer_id join users u2 on u2.id = j.provider_id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  const isParty = viewerId === j.buyer_id || viewerId === j.provider_id;
+  if (!isParty) throw new AppError("UNAUTHORIZED_OPERATION", "Only the buyer and provider can view this job", 403);
+  const deliveries = await sql`select d.id, d.delivery_number, d.description, d.evidence_commitment, d.submitted_epoch, d.review_deadline_epoch, d.submitted_at,
+      coalesce(json_agg(json_build_object('output_name', e.output_name, 'file_id', e.file_id, 'url', e.storage_reference, 'sha256', e.content_hash, 'metadata', e.metadata_json)) filter (where e.id is not null), '[]') as evidence
+    from job_deliveries d left join job_evidence e on e.delivery_id = d.id where d.job_id = ${jobId} group by d.id order by d.delivery_number`;
+  const [revision] = await sql`select delivery_number, reason, unmet_criteria, reason_hash, requested_epoch, revision_deadline_epoch, created_at from revision_requests where job_id = ${jobId}`;
+  const events = await sql`select event_type, actor_id, actor_kind, previous_status, new_status, epoch, transaction_id, event_data, created_at from job_events where job_id = ${jobId} order by id`;
+  const transactions = await sql`select transaction_id, transaction_type, network, status, submitted_at, confirmed_at from chain_transactions where job_id = ${jobId} order by submitted_at`;
+  const [completion] = await sql`select id, outcome from completion_records where job_id = ${jobId}`;
+  const sim = j.sim_state ? deserializeSim(j.sim_state) : null;
+  const epoch = j.network === "simulation" ? await currentEpoch("simulation") : null;
+  return {
+    job_id: j.id,
+    network: j.network,
+    network_label: NETWORKS[j.network as keyof typeof NETWORKS]?.label,
+    status: j.status,
+    derived_status: sim && epoch !== null ? derivedStatus(sim, epoch) : j.status,
+    viewer_role: viewerId === j.buyer_id ? "buyer" : "provider",
+    buyer: { id: j.buyer_id, display_name: j.buyer_name },
+    provider: { id: j.provider_id, display_name: j.provider_name },
+    service: { service_id: j.service_id, version: j.service_version, specification_hash: j.specification_hash, name: (j.specification_json as ServiceSpec).name },
+    acceptance_criteria: (j.specification_json as ServiceSpec).acceptance_criteria,
+    amount: String(j.amount),
+    asset_id: j.asset_id,
+    agreement_hash: j.agreement_hash,
+    agreement: j.agreement_json,
+    inputs: j.inputs_json,
+    contract_component_address: j.contract_component_address,
+    current_epoch: epoch,
+    contract: sim
+      ? {
+          state: sim.state,
+          funded_epoch: sim.funded_epoch,
+          delivery_deadline: sim.delivery_deadline,
+          review_deadline: sim.review_deadline || null,
+          revision_deadline: sim.revision_deadline || null,
+          revisions_used: sim.revisions_used,
+          delivery_number: sim.delivery_number,
+          vault: sim.vault.toString(),
+          paid_to: sim.paid_to,
+        }
+      : null,
+    windows: { delivery: j.delivery_window_epochs, review: j.review_window_epochs, revision: j.revision_window_epochs },
+    max_revisions: j.max_revisions,
+    deliveries,
+    revision: revision ?? null,
+    events,
+    transactions,
+    completion_record_id: completion?.id ?? null,
+    simulated: j.network === "simulation",
+  };
+}
+
+export async function listJobs(viewerId: string, opts: { role?: "buyer" | "provider"; status?: string; limit?: number }) {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+  return sql`select j.id as job_id, j.status, j.network, j.amount::text as amount, j.asset_id, j.created_at, j.updated_at,
+      v.name as service_name, v.version as service_version, j.buyer_id, j.provider_id,
+      case when j.buyer_id = ${viewerId} then 'buyer' else 'provider' end as viewer_role
+    from jobs j join service_spec_versions v on v.id = j.service_version_id
+    where (j.buyer_id = ${viewerId} or j.provider_id = ${viewerId})
+      ${opts.role === "buyer" ? sql`and j.buyer_id = ${viewerId}` : opts.role === "provider" ? sql`and j.provider_id = ${viewerId}` : sql``}
+      ${opts.status ? sql`and j.status = ${opts.status}` : sql``}
+    order by j.updated_at desc limit ${limit}`;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Completion records and independent verification
+// ------------------------------------------------------------------------------------------------
+
+export async function getCompletionRecord(id: string) {
+  const [c] = await sql`select c.*, u1.display_name as buyer_name, u2.display_name as provider_name from completion_records c
+    join users u1 on u1.id = c.buyer_id join users u2 on u2.id = c.provider_id where c.id = ${id} or c.job_id = ${id}`;
+  if (!c) throw new AppError("NOT_FOUND", "Completion record not found", 404);
+  return c;
+}
+
+type Check = { check: string; result: "pass" | "fail" | "unavailable"; detail: string };
+
+/** Recomputes every hash from stored source data. Public: reveals hashes and outcome, never inputs or files. */
+export async function verifyCompletionRecord(id: string) {
+  const c = await getCompletionRecord(id);
+  const checks: Check[] = [];
+  const [v] = await sql`select specification_json, canonical_json from service_spec_versions where service_id = ${c.service_id} and version = ${c.service_version}`;
+  const specHash = v ? hashDocument(v.specification_json).hash : null;
+  checks.push(
+    !v
+      ? { check: "service_spec_hash", result: "unavailable", detail: "Specification version not found" }
+      : { check: "service_spec_hash", result: specHash === c.service_spec_hash ? "pass" : "fail", detail: `recomputed ${specHash}` },
+  );
+  const [a] = await sql`select agreement_json from job_agreements where job_id = ${c.job_id}`;
+  const agrHash = hashDocument(a.agreement_json).hash;
+  checks.push({ check: "agreement_hash", result: agrHash === c.agreement_hash ? "pass" : "fail", detail: `recomputed ${agrHash}` });
+  const agreementSpec = (a.agreement_json as { service: { spec_hash: string } }).service.spec_hash;
+  checks.push({ check: "agreement_references_spec", result: agreementSpec === c.service_spec_hash ? "pass" : "fail", detail: `agreement commits to spec ${agreementSpec}` });
+  if (c.delivery_id) {
+    const [d] = await sql`select delivery_number, evidence_commitment from job_deliveries where id = ${c.delivery_id}`;
+    const ev = await sql`select e.output_name, f.sha256 as stored_sha, f.size_bytes, f.media_type, encode(sha256(f.content), 'hex') as recomputed
+      from job_evidence e join stored_files f on f.id = e.file_id where e.delivery_id = ${c.delivery_id} order by e.created_at`;
+    for (const e of ev) {
+      checks.push({ check: `file_hash:${e.output_name}`, result: e.recomputed === e.stored_sha ? "pass" : "fail", detail: `SHA-256 of stored bytes ${e.recomputed}` });
+    }
+    const commitment = hashDocument({
+      schema: "ootle-bazaar/delivery-evidence/v1",
+      job_id: c.job_id,
+      delivery_number: d.delivery_number,
+      evidence: ev.map((e) => ({ output_name: e.output_name, sha256: e.recomputed, size_bytes: e.size_bytes, media_type: e.media_type })),
+    }).hash;
+    checks.push({ check: "evidence_commitment", result: commitment === c.evidence_hash ? "pass" : "fail", detail: `recomputed ${commitment}` });
+  } else {
+    checks.push({ check: "evidence_commitment", result: "pass", detail: "No delivery for a refunded agreement (expected)" });
+  }
+  const [t] = await sql`select status, network from chain_transactions where transaction_id = ${c.settlement_transaction_id}`;
+  checks.push(
+    t?.status === "simulated"
+      ? { check: "settlement_transaction", result: "unavailable", detail: "Simulation: no on-chain transaction exists. Outcome comes from the simulated contract." }
+      : t?.status === "accepted"
+        ? { check: "settlement_transaction", result: "pass", detail: `Accepted on ${t.network}` }
+        : { check: "settlement_transaction", result: "unavailable", detail: "Settlement transaction not verified against an indexer" },
+  );
+  return {
+    record: c,
+    checks,
+    summary: checks.some((x) => x.result === "fail") ? "failed" : checks.some((x) => x.result === "unavailable") ? "partially_verified" : "verified",
+    note: "Hashes prove the stored data matches the commitments. They do not prove the work is correct, complete or high quality.",
+  };
+}
