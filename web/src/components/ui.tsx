@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState, ReactNode 
 import { formatAmount } from "@/lib/spec";
 import { NETWORKS } from "@/lib/network";
 import { connectWallet, WalletInfo } from "@/lib/wallet";
-import { Search, ChevronDown, Wallet, Check, Sun, Moon } from "lucide-react";
+import { Search, ChevronDown, Wallet, Check, Sun, Moon, Bell, Settings } from "lucide-react";
 import { DropdownMenu, DropdownMenuGroup, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export type ApiError = { code: string; message: string; details?: unknown[] };
@@ -13,7 +13,7 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
   const res = await fetch(path, {
     ...init,
     method: init?.method ?? (init?.json !== undefined ? "POST" : "GET"),
-    headers: init?.json !== undefined ? { "content-type": "application/json" } : init?.headers,
+    headers: { ...(init?.json !== undefined ? { "content-type": "application/json" } : {}), ...((init?.headers as Record<string, string>) ?? {}) },
     body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
     cache: "no-store",
   });
@@ -57,18 +57,19 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <SessionCtx.Provider value={{ session, setActor, wallet, setWallet }}>
       <header className="sticky top-0 z-40 border-b border-foreground/10 bg-background/75 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-10 px-5">
+        <div className="mx-auto flex h-16 max-w-[1320px] items-center gap-4 px-4 sm:gap-10 sm:px-5">
           <Link href="/" className="flex shrink-0 items-center gap-3">
-            <Logo /> <span className="font-display text-[17px] tracking-tight">Ootle Bazaar</span>
+            <Logo /> <span className="font-display text-[16px] tracking-tight sm:text-[17px]">Ootle Bazaar</span>
           </Link>
           <nav className="hidden items-center gap-7 text-[13.5px] md:flex">
             {[["/explore", "Services"], ["/jobs", "Orders"], ["/publish", "Sell"], ["/agents", "Agents"], ["/about", "How it works"]].map(([h, l]) => (
               <Link key={h} href={h} className="text-foreground/80 transition hover:text-foreground">{l}</Link>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-1 sm:gap-3">
+            {session?.actor && <Notifications />}
             <ThemeToggle />
-            <Link href="/explore" aria-label="Search services" className="grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"><Search className="h-[18px] w-[18px]" /></Link>
+            <Link href="/explore" aria-label="Search services" className="hidden sm:grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"><Search className="h-[18px] w-[18px]" /></Link>
             <AccountMenu />
           </div>
         </div>
@@ -124,6 +125,32 @@ const TICKER: [string, string, string][] = [
   ["WALLET", "Sapient", "READY"],
 ];
 
+function Notifications() {
+  const [data, setData] = useState<{ unread: number; items: { id: string; job_id: string; text: string; service_name: string; created_at: string; unread: boolean }[] } | null>(null);
+  const load = useCallback(() => api("/api/notifications").then(setData).catch(() => {}), []);
+  useEffect(() => { load(); const t = setInterval(load, 20000); window.addEventListener("bazaar:actor", load); return () => { clearInterval(t); window.removeEventListener("bazaar:actor", load); }; }, [load]);
+  return (
+    <DropdownMenu onOpenChange={(open) => { if (open && data?.unread) api("/api/notifications/seen", { json: {} }).then(load).catch(() => {}); }}>
+      <DropdownMenuTrigger aria-label="Notifications" className="relative grid h-9 w-9 place-items-center rounded-md text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground">
+        <Bell className="h-[18px] w-[18px]" />
+        {!!data?.unread && <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">{data.unread}</span>}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-96 p-2 glass">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">Notifications</DropdownMenuLabel>
+          {!data?.items.length && <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">Nothing yet. Updates on your orders appear here.</p>}
+          {data?.items.slice(0, 8).map((n) => (
+            <DropdownMenuItem key={n.id} onClick={() => { window.location.href = `/jobs/${n.job_id}`; }} className="flex cursor-pointer items-start gap-3 py-2.5">
+              <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.unread ? "bg-primary" : "bg-foreground/20"}`} />
+              <span className="min-w-0"><span className="block text-[13px]">{n.text}</span><span className="block truncate text-[11.5px] text-muted-foreground">{n.service_name} · {new Date(n.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span></span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function ThemeToggle() {
   const [light, setLight] = useState(false);
   useEffect(() => { setLight(document.documentElement.classList.contains("light")); }, []);
@@ -163,7 +190,7 @@ function AccountMenu() {
   const actor = session?.actor;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger data-testid="account-menu" className={`btn ${actor ? "!normal-case !tracking-normal" : "btn-primary"}`}>
+      <DropdownMenuTrigger data-testid="account-menu" className={`btn !px-2.5 sm:!px-4 ${actor ? "!normal-case !tracking-normal" : "btn-primary"}`}>
         {actor ? <><Avatar name={actor.display_name} /> <span className="hidden sm:inline">{actor.display_name}</span><ChevronDown className="h-4 w-4 opacity-60" /></> : <>Sign in</>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 p-2 glass">
@@ -184,6 +211,9 @@ function AccountMenu() {
           </div>
         )}
         </DropdownMenuGroup>
+        {actor && (
+          <DropdownMenuItem onClick={() => { window.location.href = "/settings"; }} className="flex cursor-pointer items-center gap-2 py-2"><Settings className="h-4 w-4" /> Profile and payout wallet</DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
         <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">Try it with a sample account</DropdownMenuLabel>

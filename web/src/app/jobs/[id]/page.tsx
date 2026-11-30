@@ -51,7 +51,7 @@ function JobPage() {
   const step = nextStep(job);
   const terminal = ["Released", "TimeoutSettled", "Refunded"].includes(c?.state);
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-5 min-w-0">
         <div>
           <Link href="/jobs" className="text-sm text-muted-foreground hover:underline">← My orders</Link>
@@ -184,7 +184,9 @@ function Actions({ job, role, onDone }: { job: any; role: "buyer" | "provider"; 
   const [busy, setBusy] = useState(false);
   const run = async (path: string, body: unknown = {}) => {
     setBusy(true); setError(null);
-    try { await api(`/api/jobs/${job.job_id}/${path}`, { json: body }); onDone(); } catch (e) { setError(e as ApiError); } finally { setBusy(false); }
+    // One key per click: a retried or double-submitted request replays instead of acting twice.
+    const key = `ui-${crypto.randomUUID()}`;
+    try { await api(`/api/jobs/${job.job_id}/${path}`, { json: body, headers: { "idempotency-key": key } }); onDone(); } catch (e) { setError(e as ApiError); } finally { setBusy(false); }
   };
   const c = job.contract, e = job.current_epoch;
   let content: React.ReactNode = null;

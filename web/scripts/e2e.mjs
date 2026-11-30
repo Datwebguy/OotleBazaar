@@ -82,6 +82,26 @@ await page.getByRole("heading", { name: "Order history" }).waitFor();
 await shot("8-provider-history");
 step("provider history shows recorded outcome");
 
+// Provider publishes a new service through the form builder
+await page.setViewportSize({ width: 1280, height: 900 });
+await as("Ada Okafor");
+await page.goto(BASE + "/publish");
+await page.getByRole("button", { name: /Start from an example/ }).click();
+await page.getByPlaceholder("e.g. CSV Data Cleaning and Normalization").fill("Spreadsheet Deduplication");
+await page.getByPlaceholder("What the buyer gets, in one sentence").fill("Upload a spreadsheet export; get it back with duplicates removed and a report.");
+await page.getByPlaceholder("How you work, what is included and what is not").fill("Exact and near-duplicate rows are removed under your rule, with a full report of every removed row.");
+await page.getByText("Ready to publish").waitFor();
+await page.getByRole("button", { name: "Publish service" }).click();
+await page.getByText(/Published version 1/).waitFor();
+await shot("10-published-via-form");
+step("provider published a new service through the form");
+
+// Notification bell shows the buyer's approval to the provider
+await page.locator('button[aria-label="Notifications"]').click();
+await page.getByText(/Approved\. Payment released to you\./).first().waitFor();
+await page.keyboard.press("Escape");
+step("provider notified of approval");
+
 // Phone width check: no horizontal scroll
 await page.setViewportSize({ width: 390, height: 844 });
 await page.goto(jobUrl);

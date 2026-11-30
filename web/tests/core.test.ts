@@ -4,6 +4,7 @@ import { validateSpec, validateInputs, formatAmount, parseAmount } from "../src/
 import { CSV_CLEANING_SPEC } from "../src/lib/demoServices";
 import { NETWORKS, defaultWindows, approxDuration, epochsFor } from "../src/lib/network";
 import { prepareAgreement } from "../src/lib/agreement";
+import { rateLimit } from "../src/server/rateLimit";
 
 describe("canonical hashing (RFC 8785)", () => {
   it("is independent of key order", () => {
@@ -105,5 +106,15 @@ describe("agreement preparation", () => {
   it("refuses invalid inputs and identical parties", () => {
     expect(prepareAgreement({ ...base(), inputs: {} }).ok).toBe(false);
     expect(prepareAgreement({ ...base(), provider: { ...base().buyer } }).ok).toBe(false);
+  });
+});
+
+describe("rate limiter", () => {
+  it("allows up to the limit per window, then refuses with a retry time", () => {
+    const k = "test:" + Math.random();
+    for (let i = 0; i < 3; i++) expect(rateLimit(k, 3, 60_000).ok).toBe(true);
+    const r = rateLimit(k, 3, 60_000);
+    expect(r.ok).toBe(false);
+    expect(r.retryAfter).toBeGreaterThan(0);
   });
 });

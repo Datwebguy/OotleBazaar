@@ -31,7 +31,7 @@ function ServicePage() {
   if (!svc) return <p className="text-muted-foreground">Loading…</p>;
   const s = svc.specification;
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-5 min-w-0">
         <nav className="text-sm text-muted-foreground"><Link href="/explore" className="hover:underline">Explore</Link> / <Link href={`/explore?category=${s.category}`} className="hover:underline">{CATEGORY_LABEL[s.category] ?? s.category}</Link></nav>
         <h1 className="text-3xl font-bold tracking-tight">{s.name}</h1>

@@ -626,3 +626,84 @@ export async function verifyCompletionRecord(id: string) {
     note: "Hashes prove the stored data matches the commitments. They do not prove the work is correct, complete or high quality.",
   };
 }
+
+// ------------------------------------------------------------------------------------------------
+// Profile, payout wallet and notifications
+// ------------------------------------------------------------------------------------------------
+
+export async function getMe(userId: string) {
+  const user = await getUser(userId);
+  const wallets = await sql`select network, account_address, wallet_type, created_at from wallets where user_id = ${userId} order by network`;
+  return { user, wallets };
+}
+
+export async function updateProfile(userId: string, body: { display_name?: string; description?: string }) {
+  const name = (body.display_name ?? "").trim();
+  const desc = (body.description ?? "").trim();
+  if (name.length < 2 || name.length > 60) throw new AppError("INVALID_INPUT", "Display name must be 2 to 60 characters", 422);
+  if (desc.length > 500) throw new AppError("INVALID_INPUT", "Description must be at most 500 characters", 422);
+  await sql`update users set display_name = ${name}, description = ${desc}, updated_at = now() where id = ${userId}`;
+  return getMe(userId);
+}
+
+/**
+ * Links a payout wallet reference (address only, never keys). Not proof of ownership:
+ * ownership is proven at checkout, when the wallet itself signs the transaction.
+ */
+export async function linkWallet(userId: string, body: { network?: string; address?: string }) {
+  const network = body.network === "mainnet" ? "mainnet" : body.network === "esmeralda" ? "esmeralda" : null;
+  if (!network) throw new AppError("INVALID_INPUT", "Network must be esmeralda or mainnet", 422);
+  const address = (body.address ?? "").trim();
+  const ok = network === "esmeralda" ? /^otl_esm_1[02-9ac-hj-np-z]{20,200}$/.test(address) : /^otl_1[02-9ac-hj-np-z]{20,200}$/.test(address);
+  if (!ok) throw new AppError("INVALID_INPUT", `That is not a valid ${network} Ootle address (it should start with ${network === "esmeralda" ? "otl_esm_1" : "otl_1"})`, 422);
+  await sql`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
+    values (${newId("wal")}, ${userId}, ${network}, ${address}, ${"addr:" + address}, 'linked')
+    on conflict (network, public_key) do update set account_address = excluded.account_address`;
+  return getMe(userId);
+}
+
+const NOTE_TEXT: Record<string, (role: string) => string> = {
+  AgreementFunded: (r) => (r === "provider" ? "New order: payment is secured. You can start." : "Your payment is secured."),
+  DeliverySubmitted: (r) => (r === "buyer" ? "A delivery is ready for your review." : "Delivery submitted."),
+  RevisionRequested: (r) => (r === "provider" ? "The buyer requested a revision." : "Revision requested."),
+  AgreementReleased: (r) => (r === "provider" ? "Approved. Payment released to you." : "You approved the delivery."),
+  ReviewTimeoutSettled: (r) => (r === "buyer" ? "Your review window ended and the provider was paid." : "Review window ended. Payment released to you."),
+  AgreementRefunded: (r) => (r === "buyer" ? "You were refunded." : "The order was refunded to the buyer."),
+};
+
+export async function notifications(userId: string) {
+  const [u] = await sql`select notifications_seen_at from users where id = ${userId}`;
+  const rows = await sql`
+    select e.id, e.job_id, e.event_type, e.created_at, v.name as service_name,
+      case when j.buyer_id = ${userId} then 'buyer' else 'provider' end as role
+    from job_events e join jobs j on j.id = e.job_id join service_spec_versions v on v.id = j.service_version_id
+    where (j.buyer_id = ${userId} or j.provider_id = ${userId}) and coalesce(e.actor_id, '') <> ${userId} and e.event_type <> 'job_created'
+    order by e.id desc limit 30`;
+  const items = rows.map((r) => ({
+    id: String(r.id), job_id: r.job_id, service_name: r.service_name, created_at: r.created_at,
+    text: NOTE_TEXT[r.event_type]?.(r.role) ?? r.event_type,
+    unread: new Date(r.created_at) > new Date(u?.notifications_seen_at ?? 0),
+  }));
+  return { unread: items.filter((i) => i.unread).length, items };
+}
+
+export async function markNotificationsSeen(userId: string) {
+  await sql`update users set notifications_seen_at = now() where id = ${userId}`;
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Idempotency: a repeated POST with the same Idempotency-Key replays the first response.
+// ------------------------------------------------------------------------------------------------
+
+export async function idempotentReplay(actorId: string, key: string, route: string) {
+  const [r] = await sql`select route, status, response from idempotency_keys where actor_id = ${actorId} and key = ${key}`;
+  if (!r) return null;
+  if (r.route !== route) throw new AppError("IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was used for a different request", 422);
+  return { status: r.status as number, response: r.response };
+}
+
+export async function idempotentStore(actorId: string, key: string, route: string, status: number, response: unknown) {
+  await sql`insert into idempotency_keys (key, actor_id, route, status, response) values (${key}, ${actorId}, ${route}, ${status}, ${sql.json(response as never)})
+    on conflict do nothing`;
+}

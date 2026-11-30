@@ -11,6 +11,7 @@ import { issueAgentKey, listAgentKeys, revokeAgentKey, resolveAgentKey, requireS
 import { handleMcp } from "@/server/mcp";
 import { validateInputs } from "@/lib/spec";
 import { OPENAPI } from "@/server/openapi";
+import { rateLimit } from "@/server/rateLimit";
 
 
 type Ctx = { req: NextRequest; params: string[]; body: any; actor: string | null; agent: AgentPrincipal | null };
@@ -77,6 +78,11 @@ const routes: [string, string, Handler][] = [
   ["GET", "completions/:id/verify", async (c) => { scope(c, "records:read"); return B.verifyCompletionRecord(c.params[1]); }],
   ["GET", "sim/clock", async () => ({ network: "simulation", epoch: await B.currentEpoch("simulation"), note: "Simulated epochs (1 epoch = 1 simulated hour). Not a real network." })],
   ["POST", "sim/clock", async (c) => { needHuman(c); return { epoch: await B.advanceSimClock(Number(c.body?.epochs)) }; }],
+  ["GET", "me", async (c) => B.getMe(needHuman(c))],
+  ["POST", "me/profile", async (c) => B.updateProfile(needHuman(c), c.body ?? {})],
+  ["POST", "me/wallet", async (c) => B.linkWallet(needHuman(c), c.body ?? {})],
+  ["GET", "notifications", async (c) => B.notifications(needUser(c))],
+  ["POST", "notifications/seen", async (c) => B.markNotificationsSeen(needUser(c))],
   ["GET", "agent-keys", async (c) => ({ keys: await listAgentKeys(needHuman(c)) })],
   ["POST", "agent-keys", async (c) => issueAgentKey(needHuman(c), c.body?.label, c.body?.scopes ?? [], String(c.body?.spending_limit ?? "0"), Number(c.body?.days ?? 7))],
   ["POST", "agent-keys/:id/revoke", async (c) => revokeAgentKey(needHuman(c), c.params[1])],
@@ -95,6 +101,15 @@ function match(method: string, path: string[]) {
 async function handle(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const path = (await params).path;
   try {
+    // Rate limits: per client address, stricter for writes and uploads.
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "local";
+    const isWrite = req.method !== "GET";
+    const rl = rateLimit(`${ip}:${path[0] === "files" && isWrite ? "upload" : isWrite ? "write" : "read"}`, path[0] === "files" && isWrite ? 30 : isWrite ? 120 : 600, 60_000);
+    if (!rl.ok) {
+      const r = json({ error: { code: "RATE_LIMITED", message: "Too many requests. Please wait a moment and try again.", details: [] } }, 429);
+      r.headers.set("retry-after", String(rl.retryAfter));
+      return r;
+    }
     await B.init();
     // Session (demo persona)
     if (path[0] === "session" && req.method === "POST") {
@@ -145,6 +160,19 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
     if (!h) throw new B.AppError("NOT_FOUND", `No route ${req.method} /api/${path.join("/")}`, 404);
     const body = req.method === "POST" ? await req.json().catch(() => { throw new B.AppError("INVALID_INPUT", "Body must be JSON"); }) : undefined;
     const actor = agent ? null : (await cookies()).get("bazaar_actor")?.value ?? null;
+    // Idempotency for job actions: a retried request with the same key replays the first result.
+    const idemKey = req.headers.get("idempotency-key");
+    const principal = agent?.ownerId ?? actor;
+    const route = `${req.method} /api/${path.join("/")}`;
+    if (idemKey && principal && req.method === "POST" && path[0] === "jobs") {
+      if (!/^[A-Za-z0-9_-]{8,100}$/.test(idemKey)) throw new B.AppError("INVALID_INPUT", "Idempotency-Key must be 8-100 characters of letters, digits, - or _");
+      const prior = await B.idempotentReplay(principal, idemKey, route);
+      if (prior) return json(prior.response, prior.status);
+      const result = await h({ req, params: path, body, actor, agent });
+      await B.idempotentStore(principal, idemKey, route, 200, JSON.parse(JSON.stringify(result, (_k, v) => (typeof v === "bigint" ? v.toString() : v))));
+      if (agent) await audit(agent, route, "rest", "ok", path[1]);
+      return json(result);
+    }
     const result = await h({ req, params: path, body, actor, agent });
     if (agent) await audit(agent, `${req.method} /api/${path.join("/")}`, "rest", "ok", path[0] === "jobs" ? path[1] : undefined);
     return json(result, req.method === "POST" ? 200 : 200);

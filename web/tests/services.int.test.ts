@@ -159,6 +159,39 @@ describe("services", () => {
   });
 });
 
+describe("profile, wallet, notifications, idempotency", () => {
+  it("validates and saves profile changes", async () => {
+    await expectErr(B.updateProfile(BUYER, { display_name: "x" }), "INVALID_INPUT");
+    const me = await B.updateProfile(BUYER, { display_name: "Bola A.", description: "Ops analyst" });
+    expect(me.user.display_name).toBe("Bola A.");
+  });
+  it("links only well-formed payout addresses and never asks for keys", async () => {
+    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: "0xdeadbeef" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(BUYER, { network: "mainnet", address: "otl_esm_1qqqqqqqqqqqqqqqqqqqqqqqqq" }), "INVALID_INPUT");
+    const addr = "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u";
+    const me = await B.linkWallet(BUYER, { network: "esmeralda", address: addr });
+    expect(me.wallets.find((w: any) => w.network === "esmeralda")?.account_address).toBe(addr);
+  });
+  it("notifies the other party, not the actor, and tracks unread", async () => {
+    await B.markNotificationsSeen(PROVIDER);
+    await new Promise((r) => setTimeout(r, 20));
+    const { job } = await hire();
+    const n = await B.notifications(PROVIDER);
+    expect(n.items.some((i) => i.job_id === job.job_id && i.text.startsWith("New order"))).toBe(true);
+    expect(n.unread).toBeGreaterThan(0);
+    const mine = await B.notifications(BUYER);
+    expect(mine.items.some((i) => i.job_id === job.job_id && i.text.startsWith("New order"))).toBe(false);
+    await B.markNotificationsSeen(PROVIDER);
+    expect((await B.notifications(PROVIDER)).unread).toBe(0);
+  });
+  it("replays a stored response for a repeated idempotency key and rejects reuse on another route", async () => {
+    await B.idempotentStore(BUYER, "key-12345678", "POST /api/jobs/x/approve", 200, { ok: 1 });
+    expect(await B.idempotentReplay(BUYER, "key-12345678", "POST /api/jobs/x/approve")).toEqual({ status: 200, response: { ok: 1 } });
+    await expectErr(B.idempotentReplay(BUYER, "key-12345678", "POST /api/jobs/x/refund"), "IDEMPOTENCY_KEY_REUSED");
+    expect(await B.idempotentReplay(PROVIDER, "key-12345678", "POST /api/jobs/x/approve")).toBeNull();
+  });
+});
+
 async function deliverAs(who: string, jobId: string) {
   const out = await B.storeFile(who, "c.csv", "text/csv", csv("a\n"));
   return B.submitDelivery(who, jobId, { description: "x", outputs: [{ output_name: "normalized_csv", file_id: out.id }] });

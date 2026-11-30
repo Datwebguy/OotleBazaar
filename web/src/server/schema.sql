@@ -229,3 +229,15 @@ create table if not exists agent_audit (
 
 -- Simulation-mode contract state (mirror of the on-chain component). Null for live networks.
 alter table jobs add column if not exists sim_state jsonb;
+
+-- Notifications read marker, and idempotent POST replay store.
+alter table users add column if not exists notifications_seen_at timestamptz not null default now();
+create table if not exists idempotency_keys (
+  key text not null,
+  actor_id text not null,
+  route text not null,
+  status int not null,
+  response jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (actor_id, key)
+);
