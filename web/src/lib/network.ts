@@ -26,7 +26,8 @@ export interface NetworkConfig {
   paymentAsset: { symbol: string; decimals: number; resourceAddress?: string };
 }
 
-const TARI_TOKEN_RESOURCE = process.env.NEXT_PUBLIC_TARI_RESOURCE_ADDRESS || undefined;
+// Native TARI resource on Ootle networks (seen in the wallet daemon's own scan of our account on Esmeralda).
+const TARI_TOKEN_RESOURCE = process.env.NEXT_PUBLIC_TARI_RESOURCE_ADDRESS || "resource_" + "01".repeat(32);
 
 export const NETWORKS: Record<NetworkId, NetworkConfig> = {
   simulation: {

@@ -2,7 +2,7 @@
  * Integration tests: application services + PostgreSQL + simulated contract.
  * Requires a local Postgres (DATABASE_URL, default bazaar_test). Simulation network only.
  */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import * as B from "../src/server/bazaar";
 import { sql } from "../src/server/db";
 import { CSV_CLEANING_SPEC } from "../src/lib/demoServices";
@@ -205,5 +205,101 @@ describe("recordLiveTransaction guards", () => {
     await expectErr(B.recordLiveTransaction(BUYER, id, { action: "steal", transaction_id: tx }), "INVALID_INPUT");
     await expectErr(B.recordLiveTransaction(BUYER, id, { action: "approve", transaction_id: tx }), "INVALID_INPUT", "Preview");
     await expectErr(B.recordLiveTransaction(OTHER, id, { action: "approve", transaction_id: tx }), "UNAUTHORIZED_OPERATION");
+  });
+});
+
+describe("linkWallet", () => {
+  const ADDR = "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u";
+  const COMP = "component_" + "b5".repeat(32);
+  it("stores the real account key and rejects wrong network, bad checksum and double claims", async () => {
+    await B.linkWallet(BUYER, { network: "esmeralda", address: ADDR, account_component: COMP });
+    const [w] = await sql`select public_key, account_component from wallets where user_id = ${BUYER} and network = 'esmeralda'`;
+    expect(w.public_key).toBe("6cbf577fc05dff81addf2b35b6464d63c42b5f1c69987eda7625d4bd1b37ff53");
+    expect(w.account_component).toBe(COMP);
+    await expectErr(B.linkWallet(BUYER, { network: "mainnet", address: ADDR }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: ADDR.slice(0, -1) + "q" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(BUYER, { network: "esmeralda", address: ADDR, account_component: "component_xyz" }), "INVALID_INPUT");
+    await expectErr(B.linkWallet(OTHER, { network: "esmeralda", address: ADDR }), "CONFLICT");
+  });
+});
+
+describe("live-network (esmeralda) job with wallet requests and verified recording", () => {
+  // --- test helpers: build a valid bech32m Ootle address and CBOR event bytes ---
+  const CH = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+  const pm = (v: number[]) => { const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]; let c = 1; for (const x of v) { const b = c >>> 25; c = ((c & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((b >>> i) & 1) c ^= G[i]; } return c >>> 0; };
+  const mkAddr = (fill: string) => {
+    const hrp = "otl_esm_";
+    const bytes = [...Buffer.from(fill.repeat(32) + "ee".repeat(32), "hex")];
+    let acc = 0, bits = 0; const d: number[] = [];
+    for (const b of bytes) { acc = (acc << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; d.push((acc >> bits) & 31); acc &= (1 << bits) - 1; } }
+    if (bits) d.push((acc << (5 - bits)) & 31);
+    const exp = [...[...hrp].map((c) => c.charCodeAt(0) >> 5), 0, ...[...hrp].map((c) => c.charCodeAt(0) & 31)];
+    const chk = pm([...exp, ...d, 0, 0, 0, 0, 0, 0]) ^ 0x2bc830a3;
+    const sum = [0, 1, 2, 3, 4, 5].map((i) => (chk >>> (5 * (5 - i))) & 31);
+    return hrp + "1" + [...d, ...sum].map((x) => CH[x]).join("");
+  };
+  const head = (m: number, n: number) => (n < 24 ? Buffer.from([m + n]) : Buffer.from([m + 24, n]));
+  const txt = (s: string) => Buffer.concat([head(0x60, s.length), Buffer.from(s)]);
+  const eventB64 = (topic: string, hash: string) => {
+    const raw = txt(hash), val = Buffer.concat([head(0x40, raw.length), raw]);
+    const map = Buffer.concat([Buffer.from([0xd9, 0x01, 0x00, 0xa1]), txt("agreement_hash"), val]);
+    return Buffer.concat([Buffer.from([0x84, 0xf6, 0x58, 0x20]), Buffer.alloc(32, 7), txt(topic), map]).toString("base64");
+  };
+  const realFetch = globalThis.fetch;
+  let jobId = "", agreementHash = "";
+  const TX = "ab".repeat(32), COMPONENT = "component_" + "cc".repeat(32);
+
+  beforeAll(async () => {
+    await B.linkWallet(BUYER, { network: "esmeralda", address: "otl_esm_1djl4wl7qthlcrtwl9v6mv3jdv0zzkhcudxv8aknkyh2t6xehlafcgnst64rul8a7cmavg00qcg6ttysynkhrqmd5uugsela20f7gzus6ld28u", account_component: "component_" + "b5".repeat(32) });
+    await B.linkWallet(PROVIDER, { network: "esmeralda", address: mkAddr("aa"), account_component: "component_" + "a1".repeat(32) });
+    const src = await B.storeFile(BUYER, "c.csv", "text/csv", csv("id\n1\n"));
+    const inputs = { source_csv: src, target_schema: "id:integer", cleaning_rules: "trim", row_removal_policy: "never_remove" };
+    const prepared = await B.prepareJob(BUYER, serviceId, 1, inputs, "esmeralda");
+    const job = (await B.createJob(BUYER, prepared, inputs)) as { job_id: string; agreement_hash: string; status: string };
+    jobId = job.job_id; agreementHash = job.agreement_hash;
+    expect(job.status).toBe("awaiting_funding");
+  });
+  afterAll(() => { globalThis.fetch = realFetch; });
+
+  it("builds fund instructions for the buyer only, with the real provider key and the exact windows", async () => {
+    const r = await B.walletRequest(BUYER, jobId, "fund");
+    const call = (r.instructions[2] as any).CallFunction;
+    expect(r.expected_event).toBe("JobAgreement.AgreementFunded");
+    expect(call.address).toBe("ab".repeat(32));
+    expect(call.args[2].Literal).toBe("5820" + "aa".repeat(32)); // provider public key decoded from their address
+    expect(call.args[6].Literal).toBe("5820" + agreementHash);
+    await expectErr(B.walletRequest(PROVIDER, jobId, "fund"), "UNAUTHORIZED_OPERATION");
+    await expectErr(B.walletRequest(OTHER, jobId, "fund"), "UNAUTHORIZED_OPERATION");
+    await expectErr(B.walletRequest(BUYER, jobId, "approve"), "INVALID_STATE");
+  });
+
+  const stub = (decision: unknown, eventHash: string, txId = TX) => {
+    globalThis.fetch = (async (u: string) => {
+      const body = String(u).includes("/result") ? { result: { Finalized: { final_decision: decision } } } : { events: [[txId, eventB64("JobAgreement.AgreementFunded", eventHash)]] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+  };
+
+  it("refuses to record funding the network has not confirmed", async () => {
+    stub({ Abort: "rejected" }, agreementHash);
+    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
+    stub("Commit", "ee".repeat(32));
+    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "TRANSACTION_NOT_VERIFIED");
+    await expectErr(B.recordLiveTransaction(PROVIDER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "UNAUTHORIZED_OPERATION");
+    const [j] = await sql`select status from jobs where id = ${jobId}`;
+    expect(j.status).toBe("awaiting_funding");
+  });
+
+  it("records a confirmed funding once, and only once", async () => {
+    stub("Commit", agreementHash);
+    const j = (await B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT })) as { status: string; contract_component_address: string };
+    expect(j.status).toBe("funded");
+    expect(j.contract_component_address).toBe(COMPONENT);
+    // replaying the same funding is refused: the job has moved on (the transaction-id uniqueness check backs this up)
+    await expectErr(B.recordLiveTransaction(BUYER, jobId, { action: "fund", transaction_id: TX, component_address: COMPONENT }), "INVALID_STATE");
+    const [{ n }] = await sql`select count(*)::int as n from chain_transactions where job_id = ${jobId}`;
+    expect(n).toBe(1);
+    const r = await B.walletRequest(PROVIDER, jobId, "claim_review_timeout").catch((e) => e);
+    expect(r.code).toBe("INVALID_STATE"); // nothing delivered yet
   });
 });

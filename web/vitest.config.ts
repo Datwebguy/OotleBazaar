@@ -8,6 +8,6 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 30000,
     // Set before any module loads, so tests can never touch the application database.
-    env: { DATABASE_URL: process.env.TEST_DATABASE_URL || "postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test" },
+    env: { NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS: "ab".repeat(32), DATABASE_URL: process.env.TEST_DATABASE_URL || "postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test" },
   },
 });

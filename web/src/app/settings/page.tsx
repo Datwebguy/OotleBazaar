@@ -11,6 +11,7 @@ export default function Settings() {
   const [desc, setDesc] = useState("");
   const [network, setNetwork] = useState("esmeralda");
   const [address, setAddress] = useState("");
+  const [component, setComponent] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const load = useCallback(() => api("/api/me").then((m) => { setMe(m); setName(m.user.display_name); setDesc(m.user.description); }).catch(setError), []);
@@ -40,9 +41,10 @@ export default function Settings() {
           <select className="input" value={network} onChange={(e) => setNetwork(e.target.value)} aria-label="Network"><option value="esmeralda">Esmeralda testnet</option><option value="mainnet">Mainnet</option></select>
           <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder={network === "esmeralda" ? "otl_esm_1…" : "otl_1…"} aria-label="Wallet address" />
         </div>
+        <input className="input" value={component} onChange={(e) => setComponent(e.target.value)} placeholder="Account (component_…): filled by your wallet, needed to take part in live orders" aria-label="Wallet account" />
         <div className="flex flex-wrap gap-3">
-          <button className="btn" onClick={async () => { setError(null); try { const w = await connectWallet(); setAddress(w.address); if (/mainnet/i.test(w.network)) setNetwork("mainnet"); } catch (e) { setError({ code: "WALLET", message: (e as Error).message }); } }}><Wallet className="h-4 w-4" /> Fill from Sapient</button>
-          <button className="btn btn-primary" onClick={() => save(() => api("/api/me/wallet", { json: { network, address } }), "Payout wallet linked.")}>Link wallet</button>
+          <button className="btn" onClick={async () => { setError(null); try { const w = await connectWallet(); setAddress(w.address); setComponent(/^component_/.test(w.account) ? w.account : ""); setNetwork(/mainnet/i.test(w.network) ? "mainnet" : "esmeralda"); } catch (e) { setError({ code: "WALLET", message: (e as Error).message }); } }}><Wallet className="h-4 w-4" /> Fill from Sapient</button>
+          <button className="btn btn-primary" onClick={() => save(() => api("/api/me/wallet", { json: { network, address, account_component: component || undefined } }), "Payout wallet linked.")}>Link wallet</button>
         </div>
       </section>
     </div>

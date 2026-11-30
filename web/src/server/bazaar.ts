@@ -13,6 +13,8 @@ import { validateSpec, ServiceSpec, validateInputs } from "@/lib/spec";
 import { getNetwork, NETWORKS } from "@/lib/network";
 import { prepareAgreement, PartyRef, hashInputs } from "@/lib/agreement";
 import { simCreate, simCall, SimAgreement, ContractError, SimCall, derivedStatus } from "@/lib/sim/jobAgreementSim";
+import { buildFundInstructions, buildMethodInstructions, type Instruction } from "@/lib/walletRequest";
+import { decodeOotleAddress } from "@/lib/ootleAddress";
 import { verifyTransaction } from "@/lib/chainVerify";
 import { CSV_CLEANING_SPEC, SAMPLE_SERVICES } from "@/lib/demoServices";
 
@@ -89,9 +91,11 @@ export async function listUsers() {
 }
 
 async function partyRef(userId: string, network: string): Promise<PartyRef> {
-  const [w] = await sql`select account_address, public_key from wallets where user_id = ${userId} and network = ${network} and is_primary`;
+  const [w] = await sql`select account_address, account_component, public_key from wallets where user_id = ${userId} and network = ${network} and is_primary`;
   if (!w) throw new AppError("WALLET_REQUIRED", `User ${userId} has no ${network} wallet reference`, 409);
-  return { user_id: userId, account: w.account_address, public_key: w.public_key };
+  // On a live network the contract pays into an account component, so that is what the agreement commits to.
+  if (network !== "simulation" && !w.account_component) throw new AppError("WALLET_REQUIRED", `User ${userId} must connect a wallet account (component address) for ${network}`, 409);
+  return { user_id: userId, account: network === "simulation" ? w.account_address : w.account_component, public_key: w.public_key };
 }
 
 export async function providerProfile(providerId: string) {
@@ -432,6 +436,48 @@ const LIVE_ACTIONS: Record<string, { topic: string; from: string[]; to: string; 
   claim_refund: { topic: "AgreementRefunded", from: ["funded", "revision_requested"], to: "refunded", actor: "buyer", epochKey: "settled_epoch" },
 };
 
+/** Max fee offered in a wallet request, in base units. A cap, not a price: the wallet shows it and charges the real fee. */
+const WALLET_MAX_FEE = "3000000";
+
+/**
+ * The instructions a party's wallet should sign for one action on a live-network job. Same permission and state
+ * checks as recording; nothing is signed or sent here and no keys are involved.
+ */
+export async function walletRequest(actorId: string, jobId: string, action: string) {
+  const a = LIVE_ACTIONS[action];
+  if (!a || !["fund", "approve", "claim_review_timeout", "claim_refund"].includes(action)) throw new AppError("INVALID_INPUT", "action must be fund, approve, claim_review_timeout or claim_refund", 422);
+  const [j] = await sql`select j.*, a.agreement_json from jobs j join job_agreements a on a.job_id = j.id where j.id = ${jobId}`;
+  if (!j) throw new AppError("JOB_NOT_FOUND", "Job not found", 404);
+  if (j.buyer_id !== actorId && j.provider_id !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", "Not a party to this job", 403);
+  if (j.network === "simulation") throw new AppError("INVALID_INPUT", "Preview jobs run on the preview ledger, not through wallet transactions", 409);
+  if ((a.actor === "buyer" ? j.buyer_id : j.provider_id) !== actorId) throw new AppError("UNAUTHORIZED_OPERATION", `Only the ${a.actor} can do this`, 403);
+  if (!a.from.includes(j.status)) throw new AppError("INVALID_STATE", `A job that is ${j.status} cannot take this action`, 409);
+  const net = getNetwork(j.network);
+  const t = j.agreement_json as { buyer: PartyRef; provider: PartyRef; price: { amount: string }; service: { spec_hash: string }; windows: { delivery_window_epochs: number; review_window_epochs: number; revision_window_epochs: number } };
+  let instructions: Instruction[];
+  try {
+    if (action === "fund") {
+      if (!net.templateAddress) throw new AppError("NETWORK_UNAVAILABLE", `The agreement contract is not published on ${net.label} yet`, 503);
+      if (!net.paymentAsset.resourceAddress) throw new AppError("NETWORK_UNAVAILABLE", "No payment resource configured for this network", 503);
+      instructions = buildFundInstructions({
+        templateAddress: net.templateAddress.startsWith("template_") ? net.templateAddress : `template_${net.templateAddress}`,
+        buyerAccount: t.buyer.account, providerAccount: t.provider.account, providerPublicKey: t.provider.public_key,
+        asset: net.paymentAsset.resourceAddress, amount: t.price.amount,
+        serviceSpecHash: t.service.spec_hash, agreementHash: j.agreement_hash,
+        deliveryWindowEpochs: t.windows.delivery_window_epochs, reviewWindowEpochs: t.windows.review_window_epochs, revisionWindowEpochs: t.windows.revision_window_epochs,
+      });
+    } else {
+      if (!j.contract_component_address) throw new AppError("INVALID_STATE", "This job has no recorded contract yet", 409);
+      const [{ n }] = await sql`select count(*)::int as n from job_events where job_id = ${jobId} and event_type = 'DeliverySubmitted'`;
+      instructions = buildMethodInstructions(j.contract_component_address, action as "approve" | "claim_review_timeout" | "claim_refund", n);
+    }
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    throw new AppError("INVALID_INPUT", (e as Error).message, 422);
+  }
+  return { network: j.network, action, instructions, max_fee: WALLET_MAX_FEE, expected_event: `JobAgreement.${a.topic}` };
+}
+
 /**
  * Live networks: a job changes state only after the indexer confirms the transaction committed and that it
  * emitted the expected JobAgreement event for this exact agreement hash. The client's word is never enough.
@@ -710,15 +756,26 @@ export async function updateProfile(userId: string, body: { display_name?: strin
  * Links a payout wallet reference (address only, never keys). Not proof of ownership:
  * ownership is proven at checkout, when the wallet itself signs the transaction.
  */
-export async function linkWallet(userId: string, body: { network?: string; address?: string }) {
+export async function linkWallet(userId: string, body: { network?: string; address?: string; account_component?: string }) {
   const network = body.network === "mainnet" ? "mainnet" : body.network === "esmeralda" ? "esmeralda" : null;
   if (!network) throw new AppError("INVALID_INPUT", "Network must be esmeralda or mainnet", 422);
   const address = (body.address ?? "").trim();
-  const ok = network === "esmeralda" ? /^otl_esm_1[02-9ac-hj-np-z]{20,200}$/.test(address) : /^otl_1[02-9ac-hj-np-z]{20,200}$/.test(address);
-  if (!ok) throw new AppError("INVALID_INPUT", `That is not a valid ${network} Ootle address (it should start with ${network === "esmeralda" ? "otl_esm_1" : "otl_1"})`, 422);
-  await sql`insert into wallets (id, user_id, network, account_address, public_key, wallet_type)
-    values (${newId("wal")}, ${userId}, ${network}, ${address}, ${"addr:" + address}, 'linked')
-    on conflict (network, public_key) do update set account_address = excluded.account_address`;
+  let key: string;
+  try {
+    const d = decodeOotleAddress(address);
+    if (d.network !== network) throw new Error(`That address belongs to ${d.network}, not ${network}`);
+    key = d.accountKey;
+  } catch (e) {
+    throw new AppError("INVALID_INPUT", `That is not a valid ${network} Ootle address: ${(e as Error).message}`, 422);
+  }
+  const component = (body.account_component ?? "").trim() || null;
+  if (component && !/^component_[0-9a-f]{64}$/.test(component)) throw new AppError("INVALID_INPUT", "account_component must look like component_ followed by 64 hex characters", 422);
+  const [taken] = await sql`select user_id from wallets where network = ${network} and public_key = ${key} and user_id <> ${userId}`;
+  if (taken) throw new AppError("CONFLICT", "That wallet is already linked to another account", 409);
+  await sql`update wallets set is_primary = false where user_id = ${userId} and network = ${network}`;
+  await sql`insert into wallets (id, user_id, network, account_address, account_component, public_key, wallet_type, is_primary)
+    values (${newId("wal")}, ${userId}, ${network}, ${address}, ${component}, ${key}, 'linked', true)
+    on conflict (network, public_key) do update set account_address = excluded.account_address, account_component = excluded.account_component, is_primary = true`;
   return getMe(userId);
 }
 

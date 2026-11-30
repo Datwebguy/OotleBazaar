@@ -125,7 +125,7 @@ The frontend implementation should satisfy the product requirements while allowi
 | Web app, REST API, MCP endpoint | Implemented on the **simulation network** | 39 Vitest tests (hashing, validation, contract parity, transaction verification, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
 | Esmeralda testnet deployment | **In progress, not done** | Testnet funds were obtained by burning base-layer test coins; the Ootle wallet had not yet claimed them when this was written. The template is not published and no live transaction exists |
 | Live transaction verification | Implemented, tested offline | `POST /api/jobs/{id}/transactions` checks the indexer before changing job state; tested with built event data, not yet against a real Esmeralda transaction |
-| Sapient wallet signing | **Not done** | Planned via `window.tari`; not implemented or tested |
+| Sapient wallet checkout | Implemented, **not tested with a real wallet** | Pay, approve and refund/claim flows use the `window.tari` transaction-request methods; instruction encodings are pinned to the official SDK's output. Exercised in a browser with a fake wallet only; never run against a real Sapient wallet or a funded network |
 
 On the simulation network no funds move. Contract rules run in a TypeScript mirror of the template (`web/src/lib/sim`) with parity tests, and every transaction id starts with `sim:`.
 
@@ -155,10 +155,12 @@ TEST_DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test npx vitest
 node scripts/e2e.mjs                                  # browser journey (Playwright)
 ```
 
-Environment variables: `DATABASE_URL` (required), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
+Environment variables: `DATABASE_URL` (required), `ESME_INDEXER_URL` (optional override of the Esmeralda indexer used to verify transactions), `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` (payment resource, defaults to the native TARI resource), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
 
 ## Known limitations
 
+- Live orders: delivery and revision requests cannot yet be sent from a wallet in the app. The new agreement's address is read from the wallet's reply by pattern, which has not been checked against a real reply.
+- Wallet fees: the maximum fee offered (3 TARI) is a cap chosen without measurement.
 - Demo identities (no login). A real deployment needs authentication and wallet-bound identity.
 - Simulation network only; see the status table.
 - Epoch-to-time conversion for Esmeralda is an estimate; exact epoch deadlines are always shown.

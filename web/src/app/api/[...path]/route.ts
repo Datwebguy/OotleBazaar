@@ -66,6 +66,10 @@ const routes: [string, string, Handler][] = [
     scope(c, "jobs:approve");
     return B.recordLiveTransaction(needUser(c), c.params[1], c.body ?? {});
   }],
+  ["POST", "jobs/:id/wallet-request", async (c) => {
+    scope(c, "jobs:approve");
+    return B.walletRequest(needUser(c), c.params[1], String(c.body?.action ?? ""));
+  }],
   ["GET", "jobs", async (c) => {
     scope(c, "jobs:read");
     const p = c.req.nextUrl.searchParams;

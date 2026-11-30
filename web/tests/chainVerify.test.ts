@@ -35,6 +35,10 @@ describe("verifyTransaction", () => {
     const v = await verifyTransaction({ ...base, fetcher: mk(ok, { events: [[TX, event("JobAgreement.AgreementFunded", HASH)]] }) });
     expect(v.verified).toBe(true);
   });
+  it("treats an unknown transaction as not verified, not as an error", async () => {
+    const v = await verifyTransaction({ ...base, fetcher: async () => null });
+    expect(v).toMatchObject({ verified: false, reason: expect.stringContaining("no record") });
+  });
   it("rejects pending, aborted, other-agreement, other-tx and malformed ids", async () => {
     const good = { events: [[TX, event("JobAgreement.AgreementFunded", HASH)]] };
     expect((await verifyTransaction({ ...base, fetcher: mk({ result: "Pending" }, good) })).verified).toBe(false);

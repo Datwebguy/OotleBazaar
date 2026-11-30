@@ -17,12 +17,17 @@ Every result below says what kind of environment it ran in. Nothing here is a ma
 - **Preview ledger parity:** the TypeScript mirror is run against the same scenarios as the contract.
 - **Hashing:** canonical JSON is deterministic, key order does not matter, floats are rejected.
 - **Verification of live transactions:** pending, aborted, wrong-agreement, wrong-transaction and malformed ids are rejected; duplicates, wrong party and wrong state are rejected by the service. This uses constructed event data, not a real network response.
+- **Wallet requests:** instruction encodings (addresses, integers, hashes) are compared with values produced by the official `@tari-project/ootle` 0.23.0 SDK; the Ootle address decoder is checked against a real Esmeralda address and its known public key.
+- **Live-network orders:** link wallets, create an Esmeralda order, build the funding request, refuse unconfirmed or mismatched transactions, record a confirmed one once. The indexer is stubbed with constructed responses.
+- **Browser, fake wallet:** a live order page was driven with an injected `window.tari`; the wallet received the 3 funding instructions and the app refused the fake transaction because the real indexer had no record of it.
 - **Application lifecycle:** publish, immutable versions, hire, fund, deliver, revise, approve, timeout, refund, completion records, provider history, agent scopes and spending limits.
 
 ## Not yet covered
 
 - Any run against the Esmeralda testnet. No transaction has been submitted.
-- Wallet signing from the browser.
+- Wallet signing with a real Sapient wallet.
+- Reading the new agreement's address from a real wallet reply.
+- Delivery and revision requests from a wallet.
 - Delivery evidence hash comparison between the on-chain event and the stored evidence for live jobs.
 
 ## Acceptance

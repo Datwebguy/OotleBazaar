@@ -22,6 +22,7 @@ create table if not exists wallets (
   created_at timestamptz not null default now(),
   unique (network, public_key)
 );
+alter table wallets add column if not exists account_component text;
 
 create table if not exists services (
   id text primary key,

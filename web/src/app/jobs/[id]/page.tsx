@@ -1,4 +1,5 @@
 "use client";
+import { runWalletRequest, newComponentCandidates } from "@/lib/wallet";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -10,9 +11,23 @@ export default function Page() {
   return <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}><JobPage /></Suspense>;
 }
 
+function liveStep(job: Job): { title: string; body: string } {
+  const buyer = job.viewer_role === "buyer";
+  switch (job.status) {
+    case "awaiting_funding": return buyer ? { title: "Pay to start", body: "Approve the payment in your wallet. The funds are held by the agreement contract, not by us, until the work is settled." } : { title: "Waiting for payment", body: "The buyer has not paid yet. Nothing is due until the payment is confirmed on the network." };
+    case "funded": return buyer ? { title: "Waiting for delivery", body: "The payment is held by the contract. If nothing is delivered in time you can claim a full refund." } : { title: "Deliver the work", body: "The payment is confirmed on the network." };
+    case "delivered": return buyer ? { title: "Review the delivery", body: "Approve to release payment, or request your one revision." } : { title: "Waiting for the buyer", body: "If the review window ends without a response you can claim payment." };
+    case "revision_requested": return { title: "Revision requested", body: "The provider can deliver once more before the revision deadline." };
+    case "released": return { title: "Payment released", body: "The buyer approved the delivery." };
+    case "timeout_settled": return { title: "Paid after the review window", body: "The buyer did not respond in time. This is not an approval." };
+    case "refunded": return { title: "Refunded", body: "The full payment was returned to the buyer." };
+    default: return { title: job.status, body: "" };
+  }
+}
+
 function nextStep(job: Job): { title: string; body: string } {
   const c = job.contract, role = job.viewer_role, e = job.current_epoch;
-  if (!c) return { title: "Awaiting payment", body: "" };
+  if (!c) return liveStep(job);
   switch (c.state) {
     case "Funded":
       if (e > c.delivery_deadline) return role === "buyer" ? { title: "The delivery deadline passed", body: "Nothing was delivered in time. You can claim a full refund." } : { title: "The delivery deadline passed", body: "Delivery is closed. The buyer can claim a refund." };
@@ -49,7 +64,7 @@ function JobPage() {
   const role = job.viewer_role as "buyer" | "provider";
   const other = role === "buyer" ? job.provider : job.buyer;
   const step = nextStep(job);
-  const terminal = ["Released", "TimeoutSettled", "Refunded"].includes(c?.state);
+  const terminal = c ? ["Released", "TimeoutSettled", "Refunded"].includes(c.state) : ["released", "timeout_settled", "refunded"].includes(job.status);
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-5 min-w-0">
@@ -69,7 +84,7 @@ function JobPage() {
           {job.completion_record_id && <Link href={`/records/${job.completion_record_id}`} className="btn mt-3">View completion record</Link>}
         </div>
 
-        {!terminal && <Actions job={job} role={role} onDone={load} />}
+        {!terminal && (job.network === "simulation" ? <Actions job={job} role={role} onDone={load} /> : <LiveActions job={job} role={role} onDone={load} />)}
 
         <Section title="Deliveries">
           {job.deliveries.length === 0 && <p className="text-sm text-muted-foreground">Nothing delivered yet.</p>}
@@ -136,16 +151,16 @@ function JobPage() {
         <Section title="Order summary">
           <dl className="text-sm space-y-2">
             <div className="flex justify-between"><dt className="text-muted-foreground">Price</dt><dd className="font-semibold">{money(job.amount, job.asset_id)}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted-foreground">Payment</dt><dd>{c?.vault !== "0" ? "Held in agreement" : c?.paid_to === "provider" ? "Paid to provider" : "Returned to buyer"}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">Payment</dt><dd>{!c ? (job.status === "awaiting_funding" ? "Not paid yet" : job.status === "released" || job.status === "timeout_settled" ? "Paid to provider" : job.status === "refunded" ? "Returned to buyer" : "Held in agreement") : c.vault !== "0" ? "Held in agreement" : c.paid_to === "provider" ? "Paid to provider" : "Returned to buyer"}</dd></div>
             <div className="flex justify-between"><dt className="text-muted-foreground">Revisions used</dt><dd>{c?.revisions_used ?? 0} of {job.max_revisions}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Listing</dt><dd><Link className="underline" href={`/services/${job.service.service_id}?version=${job.service.version}`}>version {job.service.version}</Link></dd></div>
           </dl>
         </Section>
         {c && !terminal && (
           <Section title="Deadlines">
-            {c.state === "Funded" && <Deadline label="Delivery due" epoch={c.delivery_deadline} current={job.current_epoch} network={job.network} />}
-            {c.state === "Delivered" && <Deadline label="Buyer review ends" epoch={c.review_deadline} current={job.current_epoch} network={job.network} />}
-            {c.state === "RevisionRequested" && <Deadline label="Revised delivery due" epoch={c.revision_deadline} current={job.current_epoch} network={job.network} />}
+            {c?.state === "Funded" && <Deadline label="Delivery due" epoch={c.delivery_deadline} current={job.current_epoch} network={job.network} />}
+            {c?.state === "Delivered" && <Deadline label="Buyer review ends" epoch={c.review_deadline} current={job.current_epoch} network={job.network} />}
+            {c?.state === "RevisionRequested" && <Deadline label="Revised delivery due" epoch={c.revision_deadline} current={job.current_epoch} network={job.network} />}
             <p className="text-xs text-muted-foreground mt-2">You can act up to and including the deadline. The other party&apos;s claim opens right after it.</p>
           </Section>
         )}
@@ -175,6 +190,55 @@ function PreviewClock({ epoch, onChange }: { epoch: number; onChange: () => void
       <div className="flex flex-wrap gap-2 mt-2">
         {[["1 day", 24], ["2 days", 49], ["3 days", 73], ["7 days", 169]].map(([l, n]) => <button key={l} className="btn !py-1 !px-2.5" disabled={busy} onClick={() => adv(n as number)}>+{l}</button>)}
       </div>
+    </div>
+  );
+}
+
+function LiveActions({ job, role, onDone }: { job: any; role: "buyer" | "provider"; onDone: () => void }) {
+  const [error, setError] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const pay = async (action: string) => {
+    setBusy(true); setError(null); setNote("");
+    try {
+      const plan = await api<{ instructions: unknown[]; max_fee: string }>(`/api/jobs/${job.job_id}/wallet-request`, { json: { action } });
+      const tx = await runWalletRequest(plan, setNote);
+      setNote("Confirming on the network…");
+      const body: Record<string, string> = { action, transaction_id: tx.transactionId };
+      if (action === "fund") {
+        const known = [job.agreement?.buyer?.account, job.agreement?.provider?.account].filter(Boolean);
+        const found = newComponentCandidates(tx.raw, known);
+        if (found.length !== 1) throw new Error("The payment was sent, but the new agreement could not be identified from the wallet's reply. Your transaction id is " + tx.transactionId + ".");
+        body.component_address = found[0];
+      }
+      // A new transaction can take a little while to be visible to the network: retry for up to two minutes.
+      for (let attempt = 0; ; attempt++) {
+        try { await api(`/api/jobs/${job.job_id}/transactions`, { json: body }); break; }
+        catch (e) {
+          const err = e as ApiError;
+          const waiting = err.code === "TRANSACTION_NOT_VERIFIED" && /no record|not finalised/i.test(err.message);
+          if (!waiting || attempt >= 24) throw e;
+          setNote("Waiting for the network to confirm your transaction…");
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
+      setNote(""); onDone();
+    } catch (e) { setNote(""); setError(e as ApiError); } finally { setBusy(false); }
+  };
+  const s = job.status;
+  let content: React.ReactNode = null;
+  if (role === "buyer" && s === "awaiting_funding") content = <button className="btn btn-primary" disabled={busy} onClick={() => pay("fund")}>Pay with wallet</button>;
+  else if (role === "buyer" && s === "delivered") content = <button className="btn btn-primary" disabled={busy} onClick={() => pay("approve")}>Approve and release payment</button>;
+  else if (role === "provider" && s === "delivered") content = <button className="btn" disabled={busy} onClick={() => pay("claim_review_timeout")}>Claim payment after the review window</button>;
+  else if (role === "buyer" && (s === "funded" || s === "revision_requested")) content = <button className="btn" disabled={busy} onClick={() => pay("claim_refund")}>Claim refund after the deadline</button>;
+  else if (role === "provider" && (s === "funded" || s === "revision_requested")) content = <p className="text-sm text-muted-foreground">Delivering from your wallet is not available in the app yet.</p>;
+  if (!content) return null;
+  return (
+    <div className="card space-y-3 p-5">
+      <div className="flex flex-wrap items-center gap-3">{content}</div>
+      {note && <p className="text-sm text-muted-foreground" role="status">{note}</p>}
+      <p className="text-xs text-muted-foreground">You approve every transaction in your own wallet. The network, not this site, decides whether it is accepted, and a settlement is shown only after the network confirms it.</p>
+      {error && <ErrorBox error={error} />}
     </div>
   );
 }

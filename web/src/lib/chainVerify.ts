@@ -45,13 +45,16 @@ export async function verifyTransaction(opts: {
 }): Promise<Verification> {
   const get: Fetcher = opts.fetcher ?? (async (u) => {
     const r = await fetch(u, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    if (r.status === 404) return null; // the network has no record (yet)
     if (!r.ok) throw new Error(`Indexer returned ${r.status}`);
     return r.json();
   });
   const base = opts.indexerUrl.replace(/\/$/, "");
   if (!/^[0-9a-f]{64}$/i.test(opts.transactionId)) return { verified: false, reason: "Malformed transaction id" };
 
-  const res = (await get(`${base}/transactions/${opts.transactionId}/result`)) as {
+  const res0 = await get(`${base}/transactions/${opts.transactionId}/result`);
+  if (res0 === null) return { verified: false, reason: "The network has no record of this transaction yet" };
+  const res = res0 as {
     result?: { Finalized?: { final_decision?: unknown }; Pending?: unknown } | string;
   };
   const r = res?.result as Record<string, { final_decision?: unknown }> | string | undefined;

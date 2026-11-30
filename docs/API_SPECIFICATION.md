@@ -201,6 +201,16 @@ Returns the completion record and its verification references.
 
 Returns factual statistics and relevant completion record references.
 
+### Live-network wallet operations (implemented)
+
+On a live network (for example Esmeralda) the app never signs or submits for anyone.
+
+`POST /api/jobs/{job_id}/wallet-request` with `{ "action": "fund" | "approve" | "claim_review_timeout" | "claim_refund" }` returns `{ network, action, instructions, max_fee, expected_event }`. `instructions` is the list the party's wallet signs. The caller must be the right party and the job must be in a state that allows the action.
+
+`POST /api/jobs/{job_id}/transactions` with `{ "action", "transaction_id", "component_address"? }` records the outcome. The service asks the network's indexer whether the transaction committed and emitted the expected event for this job's exact agreement hash; only then does the job change state. `component_address` is required for `fund`. A transaction id can be recorded once. Errors: `TRANSACTION_NOT_VERIFIED`, `DUPLICATE_TRANSACTION`, `INVALID_STATE`, `NETWORK_UNAVAILABLE`.
+
+Both need the `jobs:approve` scope for agent keys. Delivery and revision requests are not yet available through these operations.
+
 ## Transaction handling
 
 For transaction-initiating endpoints:
