@@ -62,20 +62,6 @@ https://ootle.tari.com/concepts/consensus/
 
 Reference for consensus and transaction finality.
 
-## Contest sources
-
-### November Build Contest
-
-https://community.tari.com/t/november-build-contest-thread-mvp/520
-
-Primary source for the November theme, permission to build upon earlier contest submissions, and November submission requirements.
-
-### General contest rules
-
-https://community.tari.com/t/ootle-launch-date-and-launch-contest-rules/323
-
-Primary source for general eligibility, licensing, prizes, and deadline rules.
-
 ## Canonical JSON
 
 RFC 8785: JSON Canonicalization Scheme

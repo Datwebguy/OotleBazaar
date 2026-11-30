@@ -199,7 +199,7 @@ Do not add an AI assistant to:
 
 Do not falsify Git history.
 
-Follow official contest disclosure requirements accurately.
+Follow any disclosure requirements that apply accurately.
 
 ## Documentation
 
