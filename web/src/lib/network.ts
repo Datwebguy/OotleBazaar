@@ -43,10 +43,10 @@ export const NETWORKS: Record<NetworkId, NetworkConfig> = {
     id: "esmeralda",
     label: "Esmeralda testnet",
     kind: "testnet",
-    epochSecondsEstimate: Number(process.env.NEXT_PUBLIC_ESME_EPOCH_SECONDS || 2520),
+    epochSecondsEstimate: Number(process.env.NEXT_PUBLIC_ESME_EPOCH_SECONDS || 3420),
     epochEstimateSource:
-      "Measured on 30 Nov 2026: an epoch is 80 base-layer blocks and blocks arrived about every 32 seconds " +
-      "(43 blocks in 22 minutes), so roughly 42 minutes. Block times vary, so treat the time as approximate; " +
+      "Measured on 30 Nov 2026: an epoch is 80 base-layer blocks and blocks arrived about every 43 seconds " +
+      "(83 blocks in 59 minutes), so roughly 57 minutes. Block times vary a lot, so treat the time as approximate; " +
       "the epoch deadline is exact.",
     epochEstimateVerified: false,
     indexerUrl: "https://esme-indexer-a.ootle.tari.com",

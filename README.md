@@ -159,7 +159,7 @@ TEST_DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test npx vitest
 node scripts/e2e.mjs                                  # browser journey (Playwright)
 ```
 
-Environment variables: `DATABASE_URL` (required), `SESSION_SECRET` (32+ characters; session cookies are signed with it. If unset, a key is derived from `DATABASE_URL`), `ESME_INDEXER_URL` (optional override of the Esmeralda indexer used to verify transactions), `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` (payment resource, defaults to the native TARI resource), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
+Environment variables: `DATABASE_URL` (required), `SESSION_SECRET` (32+ characters; session cookies are signed with it. If unset, a key is derived from `DATABASE_URL`), `ESME_INDEXER_URL` (optional override of the Esmeralda indexer used to verify transactions), `NEXT_PUBLIC_TARI_RESOURCE_ADDRESS` (payment resource, defaults to the native TARI resource), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 3420, about 57 minutes, measured over one hour on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
 
 ## Known limitations
 

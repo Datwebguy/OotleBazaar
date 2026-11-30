@@ -68,9 +68,9 @@ describe("network epoch configuration", () => {
   it("converts product defaults to epochs per network and labels estimates as approximate", () => {
     const esme = NETWORKS.esmeralda;
     expect(esme.epochEstimateVerified).toBe(false);
-    expect(defaultWindows(esme)).toEqual({ delivery_window_epochs: 240, review_window_epochs: 69, revision_window_epochs: 103 });
-    expect(approxDuration(240, esme)).toBe("about 7 days (estimate)");
-    expect(approxDuration(69, esme)).toBe("about 48 hours (estimate)");
+    expect(defaultWindows(esme)).toEqual({ delivery_window_epochs: 177, review_window_epochs: 51, revision_window_epochs: 76 });
+    expect(approxDuration(177, esme)).toBe("about 7 days (estimate)");
+    expect(approxDuration(51, esme)).toBe("about 48 hours (estimate)");
     expect(epochsFor(1, esme)).toBe(1);
   });
 });
@@ -100,7 +100,7 @@ describe("agreement preparation", () => {
     expect(a.agreement_hash).toBe(b.agreement_hash);
     const c = prepareAgreement({ ...base(), specHash: "0".repeat(64) });
     expect(c.ok && c.agreement_hash !== a.agreement_hash).toBe(true);
-    expect(a.terms.windows.review_window_epochs).toBe(69);
+    expect(a.terms.windows.review_window_epochs).toBe(51);
     expect(JSON.stringify(a.terms)).not.toContain("trim"); // inputs are committed by hash only
   });
   it("refuses invalid inputs and identical parties", () => {
