@@ -9,10 +9,10 @@ import { Reveal, Stagger, StaggerItem, motion } from "@/components/fx";
 import { AnimatePresence } from "motion/react";
 
 const FEATURES = [
-  { t: "Specification", d: "Every service states its inputs, deliverables and acceptance checks. Versioned. Never edited under an order.", term: ["> spec.get csv-cleaning", "  version     1", "  inputs      4", "  outputs     2", "  checks      6", "  fingerprint 9471…a8fa", "  ✓ immutable_"], hue: "from-cyan-400/40" },
-  { t: "Agreement", d: "Terms commit to the exact listing version. Payment is held by the agreement contract, not by us.", term: ["> agreement.prepare", "  price       5 TARI", "  delivery    ≤ 7 days", "  review      48 h", "  revision    1", "  ✓ funds held by contract_"], hue: "from-sky-500/40" },
-  { t: "Evidence", d: "Deliveries are fingerprinted file by file. The contract records the delivery commitment.", term: ["> delivery.submit", "  normalized_csv  1d38…f160", "  change_report   7283…a58d", "  commitment      23f2…bcec", "  ✓ review window open_"], hue: "from-teal-400/40" },
-  { t: "Record", d: "Approval, timeout and refund are different outcomes. Each produces a record anyone can re-check.", term: ["> record.verify", "  listing     ✓ match", "  agreement   ✓ match", "  files       ✓ 2/2", "  outcome     approved", "  ✓ verified_"], hue: "from-blue-500/40" },
+  { t: "Specification", d: "Every service states its inputs, deliverables and acceptance checks. Versioned. Never edited under an order.", term: ["> a listing states", "  inputs       what you provide", "  outputs      what you receive", "  checks       how work is accepted", "  fingerprint  SHA-256 of the listing", "  ✓ a version never changes_"], hue: "from-cyan-400/40" },
+  { t: "Agreement", d: "Terms commit to the exact listing version. Payment is held by the agreement contract, not by us.", term: ["> an agreement fixes", "  price       the listed amount", "  delivery    a deadline", "  review      a window to respond", "  revision    one included", "  ✓ funds held by contract_"], hue: "from-sky-500/40" },
+  { t: "Evidence", d: "Deliveries are fingerprinted file by file. The contract records the delivery commitment.", term: ["> a delivery records", "  each file   its SHA-256", "  commitment  one hash over all files", "  ✓ the review window opens_"], hue: "from-teal-400/40" },
+  { t: "Record", d: "Approval, timeout and refund are different outcomes. Each produces a record anyone can re-check.", term: ["> a record shows", "  listing     matches the agreement", "  files       match the commitment", "  outcome     approved, timed out or refunded", "  ✓ anyone can re-check_"], hue: "from-blue-500/40" },
 ];
 
 const ROLES = [
