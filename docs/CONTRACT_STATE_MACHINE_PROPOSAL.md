@@ -5,11 +5,12 @@ Status: PROPOSAL. Not implemented. Resolves OPEN_DECISIONS items 3, 4 and part o
 ## Verified facts this design relies on
 
 - Time on-chain is measured in epochs, read with `Consensus::current_epoch()` (verified in tari-ootle source and the official testing guide; overridable in tests with `set_virtual_substate`).
-- An epoch has no fixed real-time length. It follows the base layer's `vn_epoch_length` (60 L1 blocks "today", 10 after a planned fork, per `consensus_constants.rs`). Official docs say "on the order of ~20 minutes" (randomness guide) and "about an hour" for 3 epochs (exchange guide). A real-time ticker in the repo uses 120 s epochs for local/dev networks.
+- An epoch has no fixed real-time length. It follows the base layer's `vn_epoch_length` (60 L1 blocks "today" and 10 after a planned fork per `consensus_constants.rs`; Esmeralda's indexer data fits 80). Official docs say "on the order of ~20 minutes" (randomness guide) and "about an hour" for 3 epochs (exchange guide). Measured on Esmeralda on 30 Nov 2026: 80 L1 blocks per epoch at about 32 s per block, so roughly 42 minutes (one 22-minute sample). A real-time ticker in the repo uses 120 s epochs for local/dev networks.
 - Therefore "7 days" and "48 hours" are product defaults, not network guarantees. They are converted to epoch counts once, when the agreement is prepared, using a per-network `EPOCH_SECONDS` setting. The epoch counts (not the hours) are what the contract enforces and what the agreement hash commits to.
 
 | Network epoch length | 7 days = | 48 hours = |
 |---|---|---|
+| ~42 min (measured on Esmeralda, 30 Nov 2026) | 240 epochs | 69 epochs |
 | ~20 min (documented order of magnitude) | 504 epochs | 144 epochs |
 | ~2 h (current L1 setting, 60 blocks x 2 min) | 84 epochs | 24 epochs |
 | 120 s (local dev ticker) | 5040 epochs | 1440 epochs |

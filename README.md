@@ -154,7 +154,7 @@ TEST_DATABASE_URL=postgres://bazaar:bazaar@127.0.0.1:5432/bazaar_test npx vitest
 node scripts/e2e.mjs                                  # browser journey (Playwright)
 ```
 
-Environment variables: `DATABASE_URL` (required), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 1200, unverified), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
+Environment variables: `DATABASE_URL` (required), `NEXT_PUBLIC_ESME_EPOCH_SECONDS` (epoch estimate for Esmeralda, default 2520, about 42 minutes, measured once on 30 Nov 2026), `NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS` (published template, when available).
 
 ## Known limitations
 

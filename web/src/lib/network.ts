@@ -42,10 +42,11 @@ export const NETWORKS: Record<NetworkId, NetworkConfig> = {
     id: "esmeralda",
     label: "Esmeralda testnet",
     kind: "testnet",
-    epochSecondsEstimate: Number(process.env.NEXT_PUBLIC_ESME_EPOCH_SECONDS || 1200),
+    epochSecondsEstimate: Number(process.env.NEXT_PUBLIC_ESME_EPOCH_SECONDS || 2520),
     epochEstimateSource:
-      "Estimate only. Official docs describe epochs as 'on the order of ~20 minutes' (randomness guide). " +
-      "Not measured on Esmeralda by this project.",
+      "Measured on 30 Nov 2026: an epoch is 80 base-layer blocks and blocks arrived about every 32 seconds " +
+      "(43 blocks in 22 minutes), so roughly 42 minutes. Block times vary, so treat the time as approximate; " +
+      "the epoch deadline is exact.",
     epochEstimateVerified: false,
     indexerUrl: "https://esme-indexer-a.ootle.tari.com",
     explorerTxBase: "https://testnet-explorer.tari.mw/tx/",
