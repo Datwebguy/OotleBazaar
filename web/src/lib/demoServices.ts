@@ -65,7 +65,7 @@ const base = (s: Partial<ServiceSpec> & Pick<ServiceSpec, "name" | "short_descri
 /** Additional sample listings shown in the preview catalogue. Category-specific detail is data only. */
 export const SAMPLE_SERVICES: Sample[] = [
   {
-    provider: { id: "usr_kemi", display_name: "Kemi Balogun", description: "Finance operations specialist. Turns documents into clean, structured data." },
+    provider: { id: "usr_kemi", display_name: "LedgerLab", description: "Document data extraction for finance teams." },
     spec: base({
       name: "Invoice Data Extraction to JSON",
       short_description: "Send PDF-exported invoice text; get one JSON record per invoice with totals that reconcile.",
@@ -91,7 +91,7 @@ export const SAMPLE_SERVICES: Sample[] = [
     }),
   },
   {
-    provider: { id: "usr_tunde", display_name: "Tunde Bakare", description: "Backend engineer. Writes API tests that run in CI." },
+    provider: { id: "usr_tunde", display_name: "TestPilot QA", description: "API testing specialists." },
     spec: base({
       name: "REST API Test Suite from an OpenAPI Spec",
       short_description: "Upload your OpenAPI file; get a runnable test suite covering every endpoint and error response.",
@@ -117,7 +117,7 @@ export const SAMPLE_SERVICES: Sample[] = [
     }),
   },
   {
-    provider: { id: "usr_zara", display_name: "Zara Ibrahim", description: "Translator, English, French and Hausa. Glossary-first." },
+    provider: { id: "usr_zara", display_name: "LinguaGrid", description: "Glossary-first translation studio." },
     spec: base({
       name: "Product Catalogue Translation with Glossary",
       short_description: "Translate product titles and descriptions into French or Hausa, following your glossary exactly.",
@@ -141,7 +141,7 @@ export const SAMPLE_SERVICES: Sample[] = [
     }),
   },
   {
-    provider: { id: "usr_musa", display_name: "Musa Danjuma", description: "Accessibility auditor (WCAG 2.2)." },
+    provider: { id: "usr_musa", display_name: "A11y Works", description: "Accessibility audits to WCAG 2.2." },
     spec: base({
       name: "Website Accessibility Audit (WCAG 2.2 AA)",
       short_description: "Five pages audited against WCAG 2.2 AA with every issue located, explained and ranked.",

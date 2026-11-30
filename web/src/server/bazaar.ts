@@ -28,9 +28,9 @@ const newId = (p: string) => `${p}_${randomBytes(9).toString("base64url")}`;
 // ------------------------------------------------------------------------------------------------
 
 export const DEMO_USERS = [
-  { id: "usr_ada", display_name: "Ada Okafor", description: "Data engineer. Cleans and normalizes tabular data." },
-  { id: "usr_bola", display_name: "Bola Adeyemi", description: "Operations analyst buying data services." },
-  { id: "usr_chidi", display_name: "Chidi Nwosu", description: "Founder of a small e-commerce shop." },
+  { id: "usr_ada", display_name: "CleanSheet Data", description: "Data cleaning and normalization studio." },
+  { id: "usr_bola", display_name: "Demo Buyer", description: "Sample buyer account for trying the marketplace." },
+  { id: "usr_chidi", display_name: "Demo Buyer 2", description: "Second sample buyer account." },
   ...SAMPLE_SERVICES.map((s) => s.provider),
 ];
 
@@ -43,7 +43,10 @@ export async function init() {
 
 async function seed() {
   const [{ n }] = await sql`select count(*)::int as n from users`;
-  if (n > 0) return;
+  if (n > 0) {
+    for (const u of DEMO_USERS) await sql`update users set display_name = ${u.display_name}, description = ${u.description} where id = ${u.id} and is_demo`;
+    return;
+  }
   for (const u of DEMO_USERS) {
     await sql`insert into users (id, display_name, description, is_demo) values (${u.id}, ${u.display_name}, ${u.description}, true)`;
     const pk = sha256Hex("sim-pk:" + u.id);

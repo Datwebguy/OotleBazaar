@@ -42,7 +42,7 @@ const SessionCtx = createContext<{ session: Session | null; setActor: (id: strin
 });
 export const useSession = () => useContext(SessionCtx);
 
-export const SAMPLE_ROLES: Record<string, string> = { usr_bola: "Buyer", usr_chidi: "Buyer", usr_ada: "Provider" };
+export const SAMPLE_ROLES: Record<string, string> = { usr_bola: "Buyer", usr_ada: "Provider" };
 
 export function Shell({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);

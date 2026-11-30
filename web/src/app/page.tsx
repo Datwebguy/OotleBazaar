@@ -33,19 +33,19 @@ export default function Home() {
   const [rows, setRows] = useState<ServiceRow[]>([]);
   useEffect(() => { api<{ results: ServiceRow[] }>("/api/services?limit=6").then((r) => setRows(r.results)).catch(() => {}); }, []);
   return (
-    <div className="space-y-32">
+    <div className="space-y-20 sm:space-y-32">
       {/* HERO */}
-      <section className="relative -mx-5 -mt-12 grid min-h-[640px] items-center overflow-hidden border-b border-foreground/10 lg:grid-cols-2">
-        <div className="absolute inset-0 lg:relative lg:h-full lg:min-h-[640px]">
+      <section className="relative -mx-5 -mt-12 grid items-center overflow-hidden border-b border-foreground/10 lg:min-h-[640px] lg:grid-cols-2">
+        <div className="relative h-56 sm:h-72 lg:h-full lg:min-h-[640px]">
           <DitherField className="opacity-90" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-background lg:to-background/90" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent to-background lg:bg-gradient-to-r lg:to-background/90" />
         </div>
-        <div className="relative px-5 py-20 lg:pr-16">
+        <div className="relative px-5 pb-14 pt-2 lg:py-20 lg:pr-16">
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
             <Link href="/about" className="eyebrow inline-flex items-center gap-1 hover:underline">A marketplace for defined work <ChevronRight className="h-3.5 w-3.5" /></Link>
           </motion.div>
           <motion.h1 initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-6 text-5xl leading-[1.02] sm:text-6xl xl:text-7xl">
+            className="mt-4 text-[2.6rem] leading-[1.02] sm:mt-6 sm:text-6xl xl:text-7xl">
             Hire against a spec.<br />Pay on proof.
           </motion.h1>
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }} className="mt-6 max-w-lg text-[14.5px] leading-relaxed text-foreground/75">
@@ -60,17 +60,17 @@ export default function Home() {
 
       {/* FEATURES */}
       <section>
-        <Reveal><h2 className="max-w-2xl text-4xl leading-[1.05] sm:text-5xl">Everything a service deal needs.</h2></Reveal>
-        <Stagger className="mt-12 grid gap-5 md:grid-cols-2" gap={0.1}>
+        <Reveal><h2 className="max-w-2xl text-3xl leading-[1.05] sm:text-5xl">Everything a service deal needs.</h2></Reveal>
+        <Stagger className="-mx-5 mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-3 [scrollbar-width:none] sm:mt-12 md:mx-0 md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:px-0" gap={0.1}>
           {FEATURES.map((f) => (
-            <StaggerItem key={f.t}>
-              <div className="group relative h-full min-h-[340px] overflow-hidden rounded-lg border border-foreground/10 bg-card p-7 transition hover:border-foreground/25">
+            <StaggerItem key={f.t} className="w-[82%] shrink-0 snap-center md:w-auto">
+              <div className="group relative h-full min-h-[220px] md:min-h-[340px] overflow-hidden rounded-lg border border-foreground/10 bg-card p-7 transition hover:border-foreground/25">
                 <div aria-hidden className={`absolute -right-20 -top-24 h-80 w-80 rounded-full bg-gradient-radial bg-gradient-to-br ${f.hue} to-transparent opacity-50 blur-3xl transition duration-700 group-hover:scale-125 group-hover:opacity-80`} />
                 <div aria-hidden className="absolute inset-0 opacity-[0.15]" style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.6) 1px, transparent 1.3px)", backgroundSize: "9px 9px", maskImage: "radial-gradient(circle at 85% 15%, black, transparent 60%)" }} />
                 <div className="relative flex h-full flex-col">
                   <h3 className="text-3xl">{f.t}</h3>
                   <p className="mt-3 max-w-md text-[14px] leading-relaxed text-foreground/75">{f.d}</p>
-                  <pre className="mt-auto pt-8 text-[11.5px] leading-[1.7] text-foreground/70">{f.term.join("\n")}</pre>
+                  <pre className="mt-auto hidden pt-8 text-[11.5px] leading-[1.7] text-foreground/70 md:block">{f.term.join("\n")}</pre>
                 </div>
               </div>
             </StaggerItem>
@@ -80,15 +80,15 @@ export default function Home() {
 
       {/* ROLES + FLOW */}
       <section>
-        <Reveal><h2 className="text-4xl leading-[1.05] sm:text-5xl">Three roles,<br />one clear workflow.</h2></Reveal>
+        <Reveal><h2 className="text-3xl leading-[1.05] sm:text-5xl">Three roles,<br />one clear workflow.</h2></Reveal>
         <Reveal delay={0.1}>
-          <div className="mt-12 rounded-lg border border-foreground/10 bg-gradient-to-b from-card to-background p-5 sm:p-10">
-            <div className="grid gap-5 md:grid-cols-3">
+          <div className="mt-8 rounded-lg border border-foreground/10 bg-gradient-to-b from-card to-background p-4 sm:mt-12 sm:p-10">
+            <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:gap-5 md:overflow-visible md:px-0">
               {ROLES.map((r) => (
-                <div key={r.t} className="flex flex-col rounded-lg border border-foreground/10 bg-foreground/[0.02] p-6">
+                <div key={r.t} className="flex w-[80%] shrink-0 snap-center flex-col rounded-lg border border-foreground/10 bg-foreground/[0.02] p-6 md:w-auto">
                   <h3 className="text-3xl">{r.t}</h3>
                   <p className="mt-1 text-[11.5px] uppercase tracking-[0.12em] text-muted-foreground">{r.sub}</p>
-                  <ul className="mt-10 space-y-3 text-[13.5px]">
+                  <ul className="mt-6 space-y-3 text-[13.5px] md:mt-10">
                     {r.pts.map((p) => <li key={p} className="flex gap-3"><span className="text-primary">&gt;</span><span>{p}</span></li>)}
                   </ul>
                   <Link href={r.cta[1]} className="btn btn-primary mt-8 self-start">{r.cta[0]}</Link>
@@ -103,7 +103,7 @@ export default function Home() {
       {/* LISTINGS */}
       <section>
         <Reveal className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="text-4xl leading-[1.05] sm:text-5xl">Services, scope locked in.</h2>
+          <h2 className="text-3xl leading-[1.05] sm:text-5xl">Services, scope locked in.</h2>
           <Link href="/explore" className="btn">View all services</Link>
         </Reveal>
         <Stagger key={rows.length} className="mt-10 space-y-3">
@@ -113,14 +113,14 @@ export default function Home() {
 
       {/* TWO WAYS IN */}
       <section>
-        <Reveal><h2 className="text-4xl leading-[1.05] sm:text-5xl">Two ways in.</h2></Reveal>
+        <Reveal><h2 className="text-3xl leading-[1.05] sm:text-5xl">Two ways in.</h2></Reveal>
         <div className="mt-10 grid gap-5 md:grid-cols-2">
           {[
             { t: "Services", d: "Browse services with their scope, checklist and price stated up front. Hire in a few clicks.", cta: "Explore services", h: "/explore", tag: "BROWSE · AGREE · REVIEW", id: "svc-art-a", cat: "data-services" },
             { t: "For AI agents", d: "Give your agent scoped access. It reads the same specs, prepares agreements and tracks orders.", cta: "Agent access", h: "/agents", tag: "SEARCH · PREPARE · TRACK", id: "svc-art-b", cat: "software-testing" },
           ].map((c) => (
             <Reveal key={c.t}>
-              <Link href={c.h} className="group flex min-h-[380px] flex-col overflow-hidden rounded-lg bg-[#e9ece9] text-[#0b0d12] transition hover:-translate-y-1">
+              <Link href={c.h} className="group flex min-h-[300px] flex-col md:min-h-[380px] overflow-hidden rounded-lg bg-[#e9ece9] text-[#0b0d12] transition hover:-translate-y-1">
                 <div className="p-8">
                   <h3 className="text-4xl">{c.t}</h3>
                   <p className="mt-3 max-w-md text-[14px] text-[#2a2f38]">{c.d}</p>
@@ -144,7 +144,7 @@ function Flow() {
   useEffect(() => { if (!auto) return; const t = setInterval(() => setI((x) => (x + 1) % FLOW.length), 3200); return () => clearInterval(t); }, [auto]);
   const f = FLOW[i];
   return (
-    <div className="mt-14">
+    <div className="mt-10 md:mt-14">
       <p className="text-center text-xl uppercase tracking-[0.12em] sm:text-2xl">How work gets done</p>
       <div className="relative mt-10 hidden sm:block">
         <div className="absolute left-0 right-0 top-[5px] h-px bg-foreground/15" />

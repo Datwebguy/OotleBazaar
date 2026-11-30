@@ -94,11 +94,11 @@ function Featured({ items }: { items: ServiceRow[] }) {
       </AnimatePresence>
       <div className="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-background/10" />
       <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-background to-transparent" />
-      <div className="relative mx-auto flex min-h-[380px] max-w-[1320px] items-center px-5 py-14 sm:px-20">
+      <div className="relative mx-auto flex min-h-[300px] max-w-[1320px] items-center px-5 py-10 sm:min-h-[380px] sm:px-20 sm:py-14">
         <AnimatePresence mode="wait">
           <motion.div key={s.service_id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.45 }} className="max-w-2xl">
             <p className="eyebrow">Featured · {CATEGORY_LABEL[s.category]}</p>
-            <h1 className="mt-4 text-4xl leading-[1.05] sm:text-6xl">{s.name}</h1>
+            <h1 className="mt-3 text-3xl leading-[1.05] sm:mt-4 sm:text-6xl">{s.name}</h1>
             <p className="mt-4 text-[14.5px] text-foreground/80">{s.short_description}</p>
             <div className="mt-4 flex flex-wrap items-center gap-3 text-[14px]">
               <span className="flex items-center gap-1.5"><TokenBadge />{money(s.price_amount, "TARI")}</span>

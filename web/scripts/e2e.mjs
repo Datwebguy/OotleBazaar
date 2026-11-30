@@ -32,7 +32,7 @@ await page.waitForTimeout(500);
 await shot("1-catalogue");
 step("catalogue lists the CSV service");
 
-await as("Bola Adeyemi");
+await as("Demo Buyer");
 await page.getByText("CSV Data Cleaning and Normalization").first().click();
 await page.getByRole("heading", { name: "What you provide" }).waitFor();
 await page.setInputFiles("#source_csv", csvIn);
@@ -52,7 +52,7 @@ const jobUrl = page.url();
 await shot("4-job-funded");
 step("job funded (simulated) " + jobUrl);
 
-await as("Ada Okafor");
+await as("CleanSheet Data");
 await page.getByRole("button", { name: "Submit delivery" }).waitFor();
 const files = page.locator('input[type="file"]');
 await files.nth(0).setInputFiles(cleaned);
@@ -64,7 +64,7 @@ await page.getByText("Delivered. Waiting for the buyer.").waitFor();
 await shot("5-delivered");
 step("provider delivered with hashed evidence");
 
-await as("Bola Adeyemi");
+await as("Demo Buyer");
 await page.getByRole("button", { name: "Approve and release payment" }).waitFor();
 await shot("6-buyer-review");
 await page.getByRole("button", { name: "Approve and release payment" }).click();
@@ -77,14 +77,14 @@ if (!/Approved on first delivery/.test(body)) throw new Error("expected approved
 if (await page.locator("text=✕").count()) throw new Error("a verification check failed");
 step("completion record verified (no FAIL)");
 
-await page.getByRole("link", { name: /Ada Okafor/ }).first().click();
+await page.getByRole("link", { name: /CleanSheet Data/ }).first().click();
 await page.getByRole("heading", { name: "Order history" }).waitFor();
 await shot("8-provider-history");
 step("provider history shows recorded outcome");
 
 // Provider publishes a new service through the form builder
 await page.setViewportSize({ width: 1280, height: 900 });
-await as("Ada Okafor");
+await as("CleanSheet Data");
 await page.goto(BASE + "/publish");
 await page.getByRole("button", { name: /Start from an example/ }).click();
 await page.getByPlaceholder("e.g. CSV Data Cleaning and Normalization").fill("Spreadsheet Deduplication");
