@@ -122,8 +122,9 @@ The frontend implementation should satisfy the product requirements while allowi
 | Part | Status | Evidence |
 |---|---|---|
 | `JobAgreement` Ootle template (Rust) | Implemented | 28 engine tests pass on the real Ootle engine (`tari_template_test_tooling 0.57.0`), including exact deadline boundaries; mutation-checked |
-| Web app, REST API, MCP endpoint | Implemented on the **simulation network** | 28 Vitest tests (hashing, validation, contract parity, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
-| Esmeralda testnet deployment | **Not done** | The Esmeralda faucet held 0 tTARI when checked on 30 Nov 2026; no live transaction exists |
+| Web app, REST API, MCP endpoint | Implemented on the **simulation network** | 39 Vitest tests (hashing, validation, contract parity, transaction verification, Postgres lifecycle), HTTP smoke test, Playwright browser journey |
+| Esmeralda testnet deployment | **In progress, not done** | Testnet funds were obtained by burning base-layer test coins; the Ootle wallet had not yet claimed them when this was written. The template is not published and no live transaction exists |
+| Live transaction verification | Implemented, tested offline | `POST /api/jobs/{id}/transactions` checks the indexer before changing job state; tested with built event data, not yet against a real Esmeralda transaction |
 | Sapient wallet signing | **Not done** | Planned via `window.tari`; not implemented or tested |
 
 On the simulation network no funds move. Contract rules run in a TypeScript mirror of the template (`web/src/lib/sim`) with parity tests, and every transaction id starts with `sim:`.
