@@ -1,0 +1,95 @@
+/**
+ * Explicit network configuration.
+ *
+ * The contract measures time in EPOCHS. An epoch has no fixed real-time length (it follows the
+ * base layer's epoch setting, which differs per network and can change at a fork). Day/hour
+ * product defaults are converted to epoch counts ONCE, when an agreement is prepared, using the
+ * estimate below. The epoch counts are what the contract enforces and what the agreement hash
+ * commits to. Every day/hour figure shown to users is an approximation and is labelled as such.
+ */
+
+export type NetworkId = "simulation" | "esmeralda";
+
+export interface NetworkConfig {
+  id: NetworkId;
+  label: string;
+  kind: "simulation" | "testnet";
+  /** Estimated seconds per epoch. NOT a network guarantee. */
+  epochSecondsEstimate: number;
+  epochEstimateSource: string;
+  epochEstimateVerified: boolean;
+  indexerUrl?: string;
+  explorerTxBase?: string;
+  /** Published JobAgreement template address on this network, if any. */
+  templateAddress?: string;
+  /** Native asset resource address used for payment on this network. */
+  paymentAsset: { symbol: string; decimals: number; resourceAddress?: string };
+}
+
+const TARI_TOKEN_RESOURCE = process.env.NEXT_PUBLIC_TARI_RESOURCE_ADDRESS || undefined;
+
+export const NETWORKS: Record<NetworkId, NetworkConfig> = {
+  simulation: {
+    id: "simulation",
+    label: "Simulation (no chain)",
+    kind: "simulation",
+    epochSecondsEstimate: 60,
+    epochEstimateSource: "Simulation clock: 1 simulated epoch per 60 seconds, advanced manually in the demo.",
+    epochEstimateVerified: true,
+    paymentAsset: { symbol: "sTARI", decimals: 6 },
+  },
+  esmeralda: {
+    id: "esmeralda",
+    label: "Esmeralda testnet",
+    kind: "testnet",
+    epochSecondsEstimate: Number(process.env.NEXT_PUBLIC_ESME_EPOCH_SECONDS || 1200),
+    epochEstimateSource:
+      "Estimate only. Official docs describe epochs as 'on the order of ~20 minutes' (randomness guide). " +
+      "Not measured on Esmeralda by this project.",
+    epochEstimateVerified: false,
+    indexerUrl: "https://esme-indexer-a.ootle.tari.com",
+    explorerTxBase: "https://testnet-explorer.tari.mw/tx/",
+    templateAddress: process.env.NEXT_PUBLIC_ESME_TEMPLATE_ADDRESS || undefined,
+    paymentAsset: { symbol: "tTARI", decimals: 6, resourceAddress: TARI_TOKEN_RESOURCE },
+  },
+};
+
+export function getNetwork(id: string): NetworkConfig {
+  const n = NETWORKS[id as NetworkId];
+  if (!n) throw new Error(`Unknown network ${id}`);
+  return n;
+}
+
+/** Product defaults (decided 2026-11-30). Calendar durations, converted per network. */
+export const PRODUCT_DEFAULTS = {
+  deliveryWindowSeconds: 7 * 24 * 3600,
+  reviewWindowSeconds: 48 * 3600,
+  revisionWindowSeconds: 3 * 24 * 3600,
+  maxRevisions: 1,
+} as const;
+
+export function epochsFor(seconds: number, net: NetworkConfig): number {
+  return Math.max(1, Math.ceil(seconds / net.epochSecondsEstimate));
+}
+
+export interface Windows {
+  delivery_window_epochs: number;
+  review_window_epochs: number;
+  revision_window_epochs: number;
+}
+
+export function defaultWindows(net: NetworkConfig): Windows {
+  return {
+    delivery_window_epochs: epochsFor(PRODUCT_DEFAULTS.deliveryWindowSeconds, net),
+    review_window_epochs: epochsFor(PRODUCT_DEFAULTS.reviewWindowSeconds, net),
+    revision_window_epochs: epochsFor(PRODUCT_DEFAULTS.revisionWindowSeconds, net),
+  };
+}
+
+/** Human label for an epoch count, always marked approximate unless the estimate is verified. */
+export function approxDuration(epochs: number, net: NetworkConfig): string {
+  const secs = epochs * net.epochSecondsEstimate;
+  const hours = secs / 3600;
+  const text = hours >= 72 ? `${Math.round(hours / 24)} days` : hours >= 1 ? `${Math.round(hours)} hours` : `${Math.round(secs / 60)} minutes`;
+  return net.epochEstimateVerified ? text : `about ${text} (estimate)`;
+}
